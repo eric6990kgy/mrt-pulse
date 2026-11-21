@@ -136,7 +136,8 @@ footer{color:var(--muted);font-size:.82rem;max-width:80ch}
 </section>
 
 <section id="stationSec">
-  <h2>站點逐時：實際 vs 預測</h2>
+  <h2>站點逐時：實際（進站/出站） vs 預測</h2>
+  <p class="hint" style="margin-top:-6px;margin-bottom:12px">藍線為實際進站、綠線為實際出站；點擊下方圖例可自由隱藏或單獨檢視進站/出站。</p>
   <div class="controls">
     <label for="selDate">日期<select id="selDate"></select></label>
     <label for="selStation">車站<select id="selStation"></select></label>
@@ -176,7 +177,7 @@ const DATA = __DATA__;
 const EVENTS = DATA.events;
 const WD = "日一二三四五六";
 const HOURS = [5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,0,1,2];
-const {dates, stations, A, P, L} = DATA;
+const {dates, stations, A, P, L, X} = DATA;
 const D = dates.length, S = stations.length;
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const fmt = n => n.toLocaleString("zh-TW");
@@ -236,9 +237,10 @@ function barColor(i){const r=ratio(i);if(i===curDay)return css("--fg");return r!
 const hourly = new Chart(document.getElementById("hourly"),{
   type:"line",
   data:{labels:HOURS.map(h=>String(h).padStart(2,"0")),datasets:[
-    {label:"實際",data:[],borderColor:css("--actual"),backgroundColor:"transparent",borderWidth:2.5,pointRadius:2,tension:.25},
-    {label:"baseline 預測",data:[],borderColor:css("--base"),borderDash:[5,4],borderWidth:2,pointRadius:0,tension:.25},
-    {label:"LightGBM",data:[],borderColor:css("--hold"),borderWidth:2,pointRadius:0,tension:.25}
+    {label:"實際進站",data:[],borderColor:css("--actual"),backgroundColor:"transparent",borderWidth:2.5,pointRadius:2,tension:.25},
+    {label:"實際出站",data:[],borderColor:"#10b981",backgroundColor:"transparent",borderWidth:2.5,pointRadius:2,tension:.25},
+    {label:"baseline 預測進站",data:[],borderColor:css("--base"),borderDash:[5,4],borderWidth:2,pointRadius:0,tension:.25},
+    {label:"LightGBM 預測進站",data:[],borderColor:css("--hold"),borderWidth:2,pointRadius:0,tension:.25}
   ]},
   options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
     scales:{y:{beginAtZero:true,ticks:{callback:v=>fmt(v)}},x:{title:{display:true,text:"時段"}}},
@@ -247,15 +249,18 @@ const hourly = new Chart(document.getElementById("hourly"),{
 
 function renderHourly(){
   const a = HOURS.map(h=>A[curSt][curDay][h]);
+  const x = X ? HOURS.map(h=>X[curSt][curDay][h]<0?0:X[curSt][curDay][h]) : [];
   const p = HOURS.map(h=>P[curSt][curDay][h]<0?null:P[curSt][curDay][h]);
   const l = HOURS.map(h=>L[curSt][curDay][h]<0?null:L[curSt][curDay][h]);
-  hourly.data.datasets[0].data=a; hourly.data.datasets[1].data=p; hourly.data.datasets[2].data=l; hourly.update();
-  const sa=a.reduce((x,y)=>x+y,0), sp=p.every(v=>v==null)?null:p.reduce((x,y)=>x+(y||0),0);
-  const sl=l.every(v=>v==null)?null:l.reduce((x,y)=>x+(y||0),0);
-  const pk = HOURS[a.indexOf(Math.max(...a))];
+  hourly.data.datasets[0].data=a; hourly.data.datasets[1].data=x; hourly.data.datasets[2].data=p; hourly.data.datasets[3].data=l; hourly.update();
+  const sa=a.reduce((m,n)=>m+n,0), sx=x.reduce((m,n)=>m+n,0);
+  const sp=p.every(v=>v==null)?null:p.reduce((m,n)=>m+(n||0),0);
+  const sl=l.every(v=>v==null)?null:l.reduce((m,n)=>m+(n||0),0);
+  const pka = HOURS[a.indexOf(Math.max(...a))];
+  const pkx = x.length ? HOURS[x.indexOf(Math.max(...x))] : 0;
   document.getElementById("stationNote").textContent = sp
-    ? `${stations[curSt]} 當天進站 ${fmt(sa)} 人次；baseline 預測 ${fmt(sp)}，LightGBM 預測 ${sl==null?"—":fmt(sl)}。實際尖峰在 ${String(pk).padStart(2,"0")} 時。`
-    : `${stations[curSt]} 當天進站 ${fmt(sa)} 人次；這天歷史資料不足，沒有預測值。`;
+    ? `${stations[curSt]} 當天進站 ${fmt(sa)} 人次（尖峰 ${String(pka).padStart(2,"0")} 時）、出站 ${fmt(sx)} 人次（尖峰 ${String(pkx).padStart(2,"0")} 時）；baseline 預測進站 ${fmt(sp)}，LightGBM 預測進站 ${sl==null?"—":fmt(sl)}。`
+    : `${stations[curSt]} 當天進站 ${fmt(sa)} 人次、出站 ${fmt(sx)} 人次；這天歷史資料不足，沒有預測值。`;
 }
 
 function renderRank(){
@@ -290,7 +295,7 @@ selSt.value=curSt;
 setDay(curDay);
 
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{themeChart();
-  hourly.data.datasets[0].borderColor=css("--actual");hourly.data.datasets[1].borderColor=css("--base");hourly.data.datasets[2].borderColor=css("--hold");
+  hourly.data.datasets[0].borderColor=css("--actual");hourly.data.datasets[1].borderColor="#10b981";hourly.data.datasets[2].borderColor=css("--base");hourly.data.datasets[3].borderColor=css("--hold");
   daily.data.datasets[1].borderColor=css("--base");daily.data.datasets[2].borderColor=css("--hold");setDay(curDay);hourly.update();});
 </script>
 <script>
