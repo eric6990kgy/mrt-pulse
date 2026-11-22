@@ -219,7 +219,11 @@ def s5_typhoon(entries, daily_df):
         (daily_df["weekday"] < 5)
     ]["total"]
     baseline = normal_wday.mean()
+    # 週末颱風日改與「同一星期幾」的正常日比較（週六 ≠ 週日）
+    normal_all = daily_df[~daily_df["date"].astype(str).isin(all_special)]
+    we_base = normal_all.groupby("weekday")["total"].mean()
     print(f"正常平日全網平均旅次基準: {baseline:,.0f} 人次/天")
+    print(f"正常週六 / 週日基準    : {we_base[5]:,.0f} / {we_base[6]:,.0f} 人次/天")
 
     typhoon_in_data = [d for d in TYPHOON_DAYS if d in daily_df["date"].astype(str).values]
     print(f"\n── 颱風假衝擊係數（現有資料中有 {len(typhoon_in_data)} 天颱風假）──")
@@ -227,10 +231,12 @@ def s5_typhoon(entries, daily_df):
         row = daily_df[daily_df["date"].astype(str) == d]
         if row.empty: continue
         v = row["total"].values[0]
-        pct = (v - baseline) / baseline * 100
+        wd = int(row["weekday"].values[0])
+        base, bname = (we_base[wd], "週六" if wd == 5 else "週日") if wd >= 5 else (baseline, "平日")
+        pct = (v - base) / base * 100
         label = HOLIDAYS_LABEL.get(d, "")
         print(f"  {d}（{label}）: {v:>12,.0f} 人次  衝擊率: {pct:>+.1f}%  "
-              f"（相當於正常日的 {v/baseline:.1%}）")
+              f"（相當於正常{bname}的 {v/base:.1%}）")
 
 # ══════════════════════════════════════════════════════════════════
 # SECTION 6 — 晨峰 vs 晚峰
