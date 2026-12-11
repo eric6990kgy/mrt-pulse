@@ -107,3 +107,8 @@
 - `results/research/analysis_main22.json`（11:26）：M5、M6、DM 檢定、RQ3、補充分析 A 與 B，已寫進論文第 7、9 節。
 - 空間滯後只用縮小版參數組合（4 種）。完整 16 種在 11:27 開始補跑，結果存 `analysis_main22_grid16.json`；跑完後在論文 7.4 節比較兩版（使用者要求）。
 - **提交作者**：這台電腦的 git email 是學校信箱，GitHub 會擋推送。本工作階段的提交一律用 `-c user.email=183062837+nccu1133060@users.noreply.github.com`，沒有改 git 設定。
+
+## 2026-12-11 完整版空間參數（16 種）補跑完成（12:02）
+
+- `results/research/analysis_main22_grid16.json`：各期都選到 ρ = 0，所有指標與縮小版完全相同。論文 7.4 節已加上兩版比較。
+- 剩下的後續工作：天氣預報改用 `previous_day2`、2026/11 乾淨測試、「三項全加」消融補跑 F2–F3。
