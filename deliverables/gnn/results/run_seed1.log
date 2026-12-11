@@ -1,0 +1,115 @@
+﻿tensors (29400, 120, 71) 1.00 GB, graphs train 21735 val 1281 test 6384  [20s]
+edges: track 135, walk(<= 1.0 km, off-line) 14, co-move 263
+co-move neighbours: {'市政府': ['BL板橋', '中山', '台北101/世貿', '國父紀念館'], '台北101/世貿': ['台北車站', '市政府', '西門'], '中山': ['市政府', '忠孝復興', '忠孝敦化', '忠孝新生'], '台北車站': ['BL板橋', '南港', '台北101/世貿', '松山機場', '永寧', '西門'], '西門': ['三重', '台北101/世貿', '台北橋', '台北車站', '府中'], '劍潭': ['動物園', '北投', '圓山', '士林', '新北投', '木柵', '淡水'], '動物園': ['劍潭', '大湖公園', '新北投', '淡水']} 
+walk neighbours: {'市政府': ['台北101/世貿', '象山'], '中山': ['善導寺'], '西門': ['台大醫院'], '台北101/世貿': ['市政府']}
+xgb rows matched: 1.0000
+  nograph ep1 val WAPE 7.19  (11s)
+  nograph ep2 val WAPE 7.08  (10s)
+  nograph ep3 val WAPE 6.99  (10s)
+  nograph ep4 val WAPE 6.97  (10s)
+  nograph ep5 val WAPE 6.89  (10s)
+  nograph ep6 val WAPE 6.84  (10s)
+  nograph ep7 val WAPE 6.88  (10s)
+  nograph ep8 val WAPE 6.90  (10s)
+  nograph ep9 val WAPE 6.78  (11s)
+  nograph ep10 val WAPE 6.78  (10s)
+  nograph ep11 val WAPE 6.76  (10s)
+  nograph ep12 val WAPE 6.82  (10s)
+  nograph ep13 val WAPE 6.70  (10s)
+  nograph ep14 val WAPE 6.81  (10s)
+  nograph ep15 val WAPE 6.79  (10s)
+  nograph ep16 val WAPE 6.71  (8s)
+  nograph ep17 val WAPE 6.80  (8s)
+== nograph: best val 6.70  [198s]
+  track ep1 val WAPE 7.18  (13s)
+  track ep2 val WAPE 7.10  (13s)
+  track ep3 val WAPE 7.07  (13s)
+  track ep4 val WAPE 6.97  (13s)
+  track ep5 val WAPE 6.92  (13s)
+  track ep6 val WAPE 6.86  (13s)
+  track ep7 val WAPE 6.80  (13s)
+  track ep8 val WAPE 6.93  (13s)
+  track ep9 val WAPE 6.78  (13s)
+  track ep10 val WAPE 6.77  (13s)
+  track ep11 val WAPE 6.95  (13s)
+  track ep12 val WAPE 6.81  (13s)
+  track ep13 val WAPE 6.76  (13s)
+  track ep14 val WAPE 6.73  (13s)
+  track ep15 val WAPE 6.78  (13s)
+  track ep16 val WAPE 6.64  (13s)
+  track ep17 val WAPE 6.90  (13s)
+  track ep18 val WAPE 6.58  (13s)
+  track ep19 val WAPE 6.61  (13s)
+  track ep20 val WAPE 6.61  (13s)
+  track ep21 val WAPE 6.66  (12s)
+  track ep22 val WAPE 6.53  (13s)
+  track ep23 val WAPE 6.56  (13s)
+  track ep24 val WAPE 6.51  (12s)
+  track ep25 val WAPE 6.63  (13s)
+  track ep26 val WAPE 6.52  (12s)
+  track ep27 val WAPE 6.53  (12s)
+  track ep28 val WAPE 6.55  (12s)
+== track: best val 6.51  [559s]
+  walk ep1 val WAPE 7.22  (17s)
+  walk ep2 val WAPE 7.13  (17s)
+  walk ep3 val WAPE 7.03  (17s)
+  walk ep4 val WAPE 7.06  (17s)
+  walk ep5 val WAPE 6.98  (17s)
+  walk ep6 val WAPE 6.92  (17s)
+  walk ep7 val WAPE 6.81  (17s)
+  walk ep8 val WAPE 6.94  (17s)
+  walk ep9 val WAPE 6.79  (17s)
+  walk ep10 val WAPE 6.76  (17s)
+  walk ep11 val WAPE 6.73  (17s)
+  walk ep12 val WAPE 6.75  (17s)
+  walk ep13 val WAPE 6.76  (17s)
+  walk ep14 val WAPE 6.69  (17s)
+  walk ep15 val WAPE 6.69  (17s)
+  walk ep16 val WAPE 6.58  (17s)
+  walk ep17 val WAPE 6.67  (17s)
+  walk ep18 val WAPE 6.56  (17s)
+  walk ep19 val WAPE 6.57  (24s)
+  walk ep20 val WAPE 6.56  (24s)
+  walk ep21 val WAPE 6.54  (23s)
+  walk ep22 val WAPE 6.57  (21s)
+  walk ep23 val WAPE 6.52  (18s)
+  walk ep24 val WAPE 6.59  (24s)
+  walk ep25 val WAPE 6.60  (24s)
+  walk ep26 val WAPE 6.59  (24s)
+  walk ep27 val WAPE 6.55  (24s)
+== walk: best val 6.52  [1069s]
+  corr ep1 val WAPE 7.21  (31s)
+  corr ep2 val WAPE 7.24  (29s)
+  corr ep3 val WAPE 7.04  (22s)
+  corr ep4 val WAPE 7.01  (22s)
+  corr ep5 val WAPE 6.99  (22s)
+  corr ep6 val WAPE 6.87  (22s)
+  corr ep7 val WAPE 6.78  (22s)
+  corr ep8 val WAPE 6.93  (22s)
+  corr ep9 val WAPE 6.71  (22s)
+  corr ep10 val WAPE 6.82  (22s)
+  corr ep11 val WAPE 6.74  (21s)
+  corr ep12 val WAPE 6.72  (21s)
+  corr ep13 val WAPE 6.72  (21s)
+== corr: best val 6.71  [1373s]
+
+[2026-01..10] station-hour / network-day / by day type
+  baseline        11.36   6.17  {'holiday': 56.4, 'normal': 7.77, 'typhoon_after': 9.76, 'typhoon_off': 348.59}
+  baseline_adj     9.21   4.44  {'holiday': 22.08, 'normal': 7.77, 'typhoon_after': 9.76, 'typhoon_off': 232.03}
+  xgb              6.23   2.47  {'holiday': 12.0, 'normal': 5.74, 'typhoon_after': 8.08, 'typhoon_off': 54.07}
+  nograph          6.86   2.58  {'holiday': 14.17, 'normal': 6.31, 'typhoon_after': 8.97, 'typhoon_off': 46.08}
+  track            6.82   2.85  {'holiday': 14.84, 'normal': 6.24, 'typhoon_after': 9.47, 'typhoon_off': 44.34}
+  walk             6.79   2.80  {'holiday': 14.47, 'normal': 6.22, 'typhoon_after': 8.93, 'typhoon_off': 46.4}
+  corr             7.31   3.33  {'holiday': 14.74, 'normal': 6.73, 'typhoon_after': 9.45, 'typhoon_off': 54.1}
+  xgb+corr         6.48   2.80  {'holiday': 12.23, 'normal': 5.99, 'typhoon_after': 8.35, 'typhoon_off': 53.09}
+
+[2026-07..10] station-hour / network-day / by day type
+  baseline        11.92   6.75  {'holiday': 47.23, 'normal': 7.7, 'typhoon_after': 9.76, 'typhoon_off': 348.59}
+  baseline_adj     9.75   5.02  {'holiday': 15.73, 'normal': 7.7, 'typhoon_after': 9.76, 'typhoon_off': 232.03}
+  xgb              6.37   2.64  {'holiday': 11.34, 'normal': 5.74, 'typhoon_after': 8.08, 'typhoon_off': 54.07}
+  nograph          6.96   2.64  {'holiday': 13.72, 'normal': 6.32, 'typhoon_after': 8.97, 'typhoon_off': 46.08}
+  track            6.89   2.88  {'holiday': 13.68, 'normal': 6.25, 'typhoon_after': 9.47, 'typhoon_off': 44.34}
+  walk             6.87   2.86  {'holiday': 13.86, 'normal': 6.21, 'typhoon_after': 8.93, 'typhoon_off': 46.4}
+  corr             7.53   3.58  {'holiday': 15.57, 'normal': 6.77, 'typhoon_after': 9.45, 'typhoon_off': 54.1}
+  xgb+corr         6.68   3.07  {'holiday': 12.54, 'normal': 6.02, 'typhoon_after': 8.35, 'typhoon_off': 53.09}
+done [1376s]
