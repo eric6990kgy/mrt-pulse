@@ -16,6 +16,7 @@
 src/research/            新研究程式（v2 程式只做最小改動）
   folds.py               F0–F3、MAIN 的切分與防洩漏檢查
   models.py              M0–M5 的訓練與預測（共用 v2 特徵與 xgb_l1w 設定）
+  features.py            改善特徵的計算（基準雨量、近期趨勢、去年同節日比例、活動時段）
   network.py             全網每日總量模型與由上而下調和（M5）、神諭總量拆解（補充分析 A）
   spatial.py             空間權重矩陣、活動與雨量的空間滯後特徵（補充分析 B）
   stacking.py            NNLS 堆疊（M6）
@@ -69,6 +70,26 @@ docs/research/paper.md   論文本文
 5. 颱風停班列：所有模型都改用颱風模組（只用切點以前的颱風訓練），公平比較。
 6. 執行全部 5 期 × M0–M4（背景，約 2–3 小時）→ `results/research/pred_{fold}.pkl`、`metrics_{fold}.json`。
    - 驗收：M4 在 F1–MAIN 的數字與 `walkforward_final.json` 相差 0.05 個百分點以內（重現性檢查）。
+
+## Task 2b：最佳模型的改善特徵（負責：Claude）
+
+檔案範圍：`src/v2/dataset.py`（只新增欄位與計算函式，不改既有欄位）、`src/v2/common.py`（新增特徵群組 `improve`）、`src/research/features.py`、`data/external/events/`（新增來源檔與 README）、`tests/research/test_features.py`
+
+前提：Task 2 完成，M4 重現通過，才有比較基準。各個行為依序做紅→綠：
+1. **基準雨量修正**：`base_rain_mean`、`rain_vs_base`。
+   - 測試：合成資料中，基準挑到的 4 天與 `med4` 用的日子完全相同；只用今天以前的觀測雨量；特殊日被跳過時雨量也跟著跳過。
+2. **近期趨勢** `trend2`。
+   - 測試：人數不變的序列 → 1；穩定上升的序列 → 大於 1；只用今天以前的乾淨日。
+3. **去年同節日比例** `hol_prev_ratio`。
+   - 測試：只用切點以前的年份；沒有歷史時為空值；樣本少的站往全網比例收縮。
+4. **活動資料擴充＋散場時間**。
+   - 資料：先用 Gemini 深度研究列出可用來源（場館官網、政府開放資料「臺北捷運廣場各場地活動」等），逐一核對；能取得的才收錄，並在 README 記錄來源與取得日期。
+   - 特徵：`ev_pre`（開演前 2 小時）、`ev_post`（散場那 1–2 小時），沒有時間的活動用場館的典型時間。
+   - 測試：特徵只出現在對應時段；只用事先公布的日程。
+5. **消融實驗**：M4 ＋各單項，以及四項全加，在 F1–F3 上跑。
+   - 依規格 4.2b 的採用條件決定是否採用。採用的特徵併入 M2–M6 的最終版。
+   - 結果寫入 `results/research/ablation_improve.json`。
+6. 重建資料表（含新欄位），確認既有欄位與重建前完全相同（逐欄比對）。
 
 ## Task 3：M5 分層分解與補充分析 A（負責：Claude）
 

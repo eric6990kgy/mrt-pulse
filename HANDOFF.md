@@ -17,6 +17,7 @@
 | 0 | 環境與資料（含 2023） | Claude | `src/v2/download_months.py`、`src/v2/train_tabular.py`、`requirements.txt` | 進行中 |
 | 1 | 巢狀留一颱風（含卡努）＋群收縮 | Claude | `src/v2/typhoon_nested.py`、`src/v2/typhoon_v2.py`、`tests/test_typhoon_nested.py` | 第一版完成（不含 2023） |
 | 2 | 期間切分與 M0–M4 | Claude | `src/research/{folds,models,run_walkforward}.py`、`tests/research/` | 未開始 |
+| 2b | 最佳模型改善特徵（基準雨量、近期趨勢、去年同節日、活動擴充） | Claude | `src/v2/dataset.py`（只新增欄位）、`src/v2/common.py`、`src/research/features.py`、`data/external/events/`、`tests/research/test_features.py` | 未開始 |
 | 3 | M5 分層分解與補充分析 A | Claude | `src/research/network.py`、`tests/research/test_network.py` | 未開始 |
 | 3b | 空間滯後（老師建議的地緣做法，補充分析 B） | Claude | `src/research/spatial.py`、`src/v2/dataset.py`（只新增欄位）、`tests/research/test_spatial.py` | 未開始 |
 | 4 | M6 NNLS 堆疊 | Claude | `src/research/stacking.py`、`tests/research/test_stacking.py` | 未開始 |
