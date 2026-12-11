@@ -119,6 +119,8 @@ details summary{cursor:pointer;color:var(--body);font-weight:700;min-height:32px
 .tbl td:first-child{font-family:var(--sans)}
 .tblwrap{overflow-x:auto}
 .finds{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.doubts ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:8px;max-width:90ch}
+.doubts li{color:var(--body)} .doubts li b{color:var(--ink)}
 .finds h3{font-size:1.05rem;margin-bottom:6px}
 .finds .big{font-family:var(--sans);font-size:1.9rem;font-weight:900;color:var(--o-ink)}
 /* flow animation (Y03) */
@@ -140,8 +142,57 @@ details summary{cursor:pointer;color:var(--body);font-weight:700;min-height:32px
 #flowMissing[hidden]{display:none}
 @media (max-width:820px){.flowgrid,.flowlow{grid-template-columns:minmax(0,1fr)}}
 footer{color:var(--muted);font-size:.86rem;border-top:1px solid var(--hair);padding-top:18px;display:flex;flex-direction:column;gap:6px}
+/* 捷運進度條：捲動時列車沿著章節前進，到站＝到下一個章節 */
+.stop{scroll-margin-top:96px}
+.metro{position:fixed;left:0;right:0;top:0;z-index:50;background:var(--paper);border-bottom:1px solid var(--hair);
+  padding-top:env(safe-area-inset-top,0px);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  transform:translateY(-110%);transition:transform .25s ease;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.metro.on{transform:none}
+.metro-in{max-width:1120px;margin:0 auto;padding-block:8px 6px;display:grid;grid-template-columns:minmax(150px,auto) 1fr;gap:18px;align-items:center}
+.metro-lcd{font-size:.82rem;line-height:1.35;min-width:0}
+.metro-lcd .k{font-size:.7rem;color:var(--muted);letter-spacing:.08em;font-weight:700;margin-right:6px}
+.metro-lcd .now{font-weight:900;font-size:.98rem}
+.metro-lcd .nx{color:var(--body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.metro-lcd.moving .now{color:var(--muted);font-weight:700}
+.metro-lcd.moving .nx{color:var(--ink);font-weight:700}
+.mt{position:relative;height:46px;margin:0 14px;min-width:0}
+.mt-seg{position:absolute;top:14px;height:6px;border-radius:3px;background:var(--lc);opacity:.25}
+.mt-fill{position:absolute;top:14px;height:6px;border-radius:3px;background:var(--lc);width:0}
+.mt-st{position:absolute;top:0;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;
+  text-decoration:none;color:var(--muted);font-size:.72rem;font-weight:700;white-space:nowrap;min-width:34px}
+.mt-st i{display:block;width:16px;height:16px;margin-top:9px;border-radius:50%;background:var(--paper);border:4px solid var(--lc);transition:transform .2s}
+.mt-st.passed{color:var(--body)}
+.mt-st.cur{color:var(--ink)}
+.mt-st.cur i{transform:scale(1.25)}
+.mt-st.cur.dock i{animation:mtPulse 1.6s ease-out infinite}
+@keyframes mtPulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--lc) 55%,transparent)}100%{box-shadow:0 0 0 10px transparent}}
+.mt-train{position:absolute;top:5px;left:0;width:38px;height:22px;transform:translateX(-50%);pointer-events:none;will-change:left}
+.mt-train svg{display:block;width:100%;height:100%;overflow:visible}
+@media (max-width:640px){
+  .metro-in{grid-template-columns:1fr;gap:0}
+  .metro-lcd{display:flex;gap:10px;align-items:baseline}
+  .metro-lcd .nx{flex:1}
+  .metro-lcd .now{font-size:.9rem}
+  .metro-lcd .k{margin-right:3px}
+  .mt-st span{display:none}
+  .mt-st.cur span{display:block}
+  .mt{height:40px;margin:0 10px}
+  .stop{scroll-margin-top:100px}
+}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){.mt-st.cur.dock i{animation:none}}
 </style>
+
+<div class="metro" id="metro" aria-label="閱讀進度">
+  <div class="metro-in">
+    <div class="metro-lcd" id="mLcd" aria-live="polite">
+      <div class="now"><span class="k">本站</span><span id="mNow">選一天</span></div>
+      <div class="nx"><span class="k">下一站</span><span id="mNext">路網地圖</span></div>
+    </div>
+    <div class="mt" id="mTrack"></div>
+  </div>
+</div>
 
 <div class="wrap">
   <header class="cover">
@@ -155,6 +206,7 @@ footer{color:var(--muted);font-size:.86rem;border-top:1px solid var(--hair);padd
       <a href="#year"><span class="chip-stop" style="--lc:var(--g);--lt:var(--g-ink)">G<b>04</b></span>全年走勢</a><span class="seg" style="background:var(--g)"></span>
       <a href="#trust"><span class="chip-stop" style="--lc:var(--o);--lt:var(--o-ink)">O<b>05</b></span>可信嗎</a>
     </nav>
+    <p class="small"><a href="tour.html">報告模式：搭一班 3D 捷運，一站講一件事 →</a></p>
   </header>
 
   <!-- R 01 -->
@@ -215,7 +267,7 @@ footer{color:var(--muted);font-size:.86rem;border-top:1px solid var(--hair);padd
   <section class="stop" id="flow" style="--line:var(--y);--lt:var(--y-ink)">
     <div class="stop-head"><span class="badge"><small>Y</small><b>03</b></span><span class="kicker">人流動起來</span></div>
     <h2 id="flowTitle">同一個時段，平常和這一天的路網</h2>
-    <p class="lead">把每一組起訖都照最短路線（少換線）分配到路段上。路段越粗代表這個小時經過的人越多，每個小點約 <span id="flowPer">500</span> 人次，往行進方向移動。左邊是上週同一天，右邊是這一天，兩邊同步播放。</p>
+    <p class="lead">把每一組起訖都照最短路線（少換線）分配到路段上。路段越粗代表這個小時經過的人越多，每個小點約 <span id="flowPer">500</span> 人次，往行進方向移動。左邊是上週同一天，右邊是這一天，兩邊同步播放。<a href="3d.html">想看列車真的在跑？打開 3D 版 →</a></p>
     <div id="flowMissing" class="card" hidden></div>
     <div id="flowBody">
       <div class="flowbar">
@@ -282,7 +334,19 @@ footer{color:var(--muted);font-size:.86rem;border-top:1px solid var(--hair);padd
         <p class="small muted" style="margin:8px 0 0" id="typeNote"></p>
       </div>
     </div>
-    <p class="take">每一段模型都比「過去四週同一天」少了兩到三成的誤差。2026 年的資料在開發時看過很多次，這段的數字可能略為樂觀；新車站剛開通、還沒有歷史資料的頭幾天，改用簡單估法。</p>
+    <p class="take">每一段模型都比「放假日改用週日」這個基準少了兩到三成的誤差。但下面這些地方，讀數字時要打折扣。</p>
+    <div class="card doubts">
+      <h3 style="font-size:1.05rem;margin-bottom:8px">還有哪些疑慮</h3>
+      <ol>
+        <li><b>2026 年不是乾淨的測試。</b>開發時看過約 15 次，颱風的做法也是看過 2026 年颱風後才選的。2024–2025 年的三段也用來做過兩個決定。真正沒看過的測試要等 2026 年 11 月以後的資料。</li>
+        <li><b>「約 6%」主要是一般日。</b>304 天裡有 277 天是一般日；誤差依人數加權，大站影響大，小站和深夜的誤差大很多。</li>
+        <li><b>全網每天差 2.4%，不代表每站都這麼準。</b>各站高估、低估會互相抵消。</li>
+        <li><b>預測時點比現實理想。</b>這裡假設前一晚就有昨天的捷運人數，但實際資料晚 1–2 個月才公布。只用 6 週前資料的情況還沒測過，誤差一定會變大。</li>
+        <li><b>天氣可能偷跑一點。</b>雨量預報可能是晚上 8 點以後發布的版本；2023 年用的是實際觀測值。</li>
+        <li><b>特殊日樣本很少。</b>2026 年國定假日 21 天、颱風停班只有 4 天；零星的單日假日沒有明顯比基準好。</li>
+        <li><b>人流動畫的路線是推算的。</b>資料只有「從哪站進、哪站出」，中間走哪條路是用最短路徑推算的。</li>
+      </ol>
+    </div>
     <div class="finds" id="finds">
       <div class="card"><h3>平日放假，就像一個星期日</h3><div class="big">−57% → −1%</div><p class="small muted">通勤站在平日的國定假日，跟平常的平日比少了 57%；改跟過去 4 個星期日比，只差 1%（2023–2025 年，27 天）。</p></div>
       <div class="card"><h3>下雨主要影響週末</h3><div class="big">−2% / −7%</div><p class="small muted">隔天預報雨量 20 mm 以上：平日全網只比平常少約 2%，週末少約 7%。休閒站週末傍晚也只少約 10%。</p></div>
@@ -513,7 +577,10 @@ footer{color:var(--muted);font-size:.86rem;border-top:1px solid var(--hair);padd
   // Data: flow_edges.json (stations, xy [lon,lat], segs [a,b,colour]) and flow_YYYY-MM.json
   // (per day: load[hour][2E] = passengers per directed segment, first E = a->b; top[hour] = 5 biggest OD pairs).
   const PER_DOT = 500, MAX_DOTS = 60, SEC_PER_HOUR = 3;
-  const FLOW_MONTHS = ["2026-08", "2026-09", "2026-10"];   // months built by src/v2/build_flows.py
+  const FLOW_MONTHS = ["2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07",
+                       "2026-08", "2026-09", "2026-10"];   // months built by src/v2/build_flows.py
+  // the comparison day (D-7) may fall in 2025-12, which is not in days.json: use the flow file's hourly entries
+  const dayRec = (d, f) => days[dayIx[d]] || { h_act: f && f.ent ? f.ent : HOURS.map(() => 0) };
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   $("flowPer").textContent = PER_DOT;
   const FL = { edges: null, months: {}, L: null, R: null, maxLoad: 1, t: 3, speed: 1, playing: !reduceMotion,
@@ -546,10 +613,10 @@ footer{color:var(--muted);font-size:.86rem;border-top:1px solid var(--hair);padd
     const my = ++FL.token, d = state.date, d7 = shiftDay(d, -7);
     const [edges, R, L] = await Promise.all([getEdges(), getFlowDay(d), getFlowDay(d7)]);
     if (my !== FL.token) return;
-    const ok = R && L && edges && (d7 in dayIx);
+    const ok = R && L && edges && (d in dayIx);
     $("flowBody").hidden = !ok; $("flowMissing").hidden = ok;
     if (!ok) {
-      $("flowMissing").innerHTML = `<span>人流動畫目前只有 8/8–10/31 的資料。</span>` +
+      $("flowMissing").innerHTML = `<span>這一天的人流資料還沒載入，或不在 2026/1/1–10/31 的範圍內。</span>` +
         `<button type="button" class="pill small" data-d="2026-10-23">看 10/23 薔琵颱風</button>` +
         `<button type="button" class="pill small" data-d="2026-09-16">看 9/16 一般平日</button>`;
       FL.L = FL.R = null; stopLoop();
@@ -558,7 +625,7 @@ footer{color:var(--muted);font-size:.86rem;border-top:1px solid var(--hair);padd
     FL.R = R; FL.L = L; FL.Rd = d; FL.Ld = d7;
     FL.maxLoad = Math.max(1, ...R.load.flat(), ...L.load.flat());
     $("flowRName").textContent = dayLabel(d); $("flowLName").textContent = dayLabel(d7);
-    const A = days[dayIx[d]], B = days[dayIx[d7]], pick = (arr) => ORDER.map((j) => arr[j]);
+    const A = days[dayIx[d]], B = dayRec(d7, L), pick = (arr) => ORDER.map((j) => arr[j]);
     flowChart.data.datasets = [
       { type: "bar", label: "這一天", data: pick(A.h_act), backgroundColor: [], order: 3 },
       { type: "line", label: "上週同一天", data: pick(B.h_act), borderColor: css("--muted"), borderDash: [5, 4],
@@ -634,7 +701,7 @@ footer{color:var(--muted);font-size:.86rem;border-top:1px solid var(--hair);padd
     if (document.activeElement !== $("flowHour")) $("flowHour").value = FL.t.toFixed(2);
     if (ix !== FL.shownIx) {
       FL.shownIx = ix;
-      const A = days[dayIx[FL.Rd]], B = days[dayIx[FL.Ld]], j = ORDER[ix];
+      const A = days[dayIx[FL.Rd]], B = dayRec(FL.Ld, FL.L), j = ORDER[ix];
       $("flowRN").textContent = fmt(A.h_act[j]); $("flowLN").textContent = fmt(B.h_act[j]);
       $("flowRSub").textContent = B.h_act[j] > 0 ? `這個小時進站，是上週的 ${Math.round(A.h_act[j] / B.h_act[j] * 100)}%` : "這個小時進站";
       flowChart.data.datasets[0].backgroundColor = HLAB.map((_, k) => k === ix ? css("--y-ink") : css("--y"));
@@ -674,5 +741,77 @@ footer{color:var(--muted);font-size:.86rem;border-top:1px solid var(--hair);padd
 
   await render();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => location.reload());
+})();
+</script>
+<script>
+/* 捷運進度條 */
+(function(){
+  const STOPS = [["day","選一天","r"],["map","路網地圖","bl"],["flow","人流動起來","y"],["year","全年走勢","g"],["trust","可信嗎","o"]];
+  const N = STOPS.length, DWELL = 0.4;
+  const bar = document.getElementById("metro"), track = document.getElementById("mTrack");
+  const lcd = document.getElementById("mLcd"), elNow = document.getElementById("mNow"), elNext = document.getElementById("mNext");
+  const cover = document.querySelector(".cover .route");
+  const pos = i => (i/(N-1)*100) + "%";
+  const fills = [], sts = [];
+  for(let i=0;i<N-1;i++){
+    const s = document.createElement("div"); s.className = "mt-seg";
+    s.style.cssText = `left:${pos(i)};width:${100/(N-1)}%;--lc:var(--${STOPS[i][2]})`; track.appendChild(s);
+    const f = document.createElement("div"); f.className = "mt-fill";
+    f.style.cssText = `left:${pos(i)};--lc:var(--${STOPS[i][2]})`; track.appendChild(f); fills.push(f);
+  }
+  STOPS.forEach(([id,name,c],i)=>{
+    const a = document.createElement("a"); a.className = "mt-st"; a.href = "#"+id;
+    a.style.cssText = `left:${pos(i)};--lc:var(--${c})`;
+    a.innerHTML = `<i></i><span>${name}</span>`; a.setAttribute("aria-label", `${String(i+1).padStart(2,"0")} ${name}`);
+    track.appendChild(a); sts.push(a);
+  });
+  const train = document.createElement("div"); train.className = "mt-train"; train.setAttribute("aria-hidden","true");
+  train.innerHTML = `<svg viewBox="0 0 38 22"><rect x="1" y="2" width="36" height="16" rx="6" fill="var(--lc)"/>
+    <rect x="5" y="6" width="6" height="5" rx="1.2" fill="var(--paper)"/><rect x="13" y="6" width="6" height="5" rx="1.2" fill="var(--paper)"/>
+    <rect x="21" y="6" width="6" height="5" rx="1.2" fill="var(--paper)"/><path d="M30 6h3.5a2 2 0 0 1 1.5 2v3h-5z" fill="var(--paper)"/>
+    <rect x="1" y="14" width="36" height="2" fill="var(--paper)" opacity=".55"/>
+    <circle cx="9" cy="19.5" r="2" fill="var(--ink)"/><circle cx="29" cy="19.5" r="2" fill="var(--ink)"/></svg>`;
+  track.appendChild(train);
+
+  let ticking = false, lastKey = "";
+  function update(){
+    ticking = false;
+    const secs = STOPS.map(([id])=>document.getElementById(id));
+    if(secs.some(s=>!s)) return;
+    bar.classList.toggle("on", cover.getBoundingClientRect().bottom < 0);
+    const R = innerHeight*0.3;
+    const tops = secs.map(s=>s.getBoundingClientRect().top - R);
+    let i = -1; tops.forEach((t,k)=>{ if(t<=0) i=k; });
+    let p, docked;
+    const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+    if(atEnd || i>=N-1){ p = N-1; docked = true; i = N-1; }
+    else if(i<0){ p = 0; docked = true; i = 0; }
+    else{
+      const f = -tops[i] / (tops[i+1]-tops[i]);
+      const m = Math.min(1, Math.max(0, (f-DWELL)/(1-DWELL)));
+      const e = m<.5 ? 2*m*m : 1-2*(1-m)*(1-m);
+      p = i + e; docked = e === 0;
+      if(e >= 0.999){ i = i+1; docked = true; p = i; }
+    }
+    train.style.left = (p/(N-1)*100) + "%";
+    train.style.setProperty("--lc", `var(--${STOPS[Math.min(Math.floor(p), N-2)][2]})`);
+    fills.forEach((f,k)=>{ const w = Math.min(1, Math.max(0, p-k)); f.style.width = (w*100/(N-1)) + "%"; });
+    const cur = docked ? i : i+1;
+    sts.forEach((s,k)=>{ s.classList.toggle("passed", k < cur); s.classList.toggle("cur", k===cur); s.classList.toggle("dock", k===cur && docked); });
+    const key = docked + "|" + i;
+    if(key !== lastKey){
+      lastKey = key;
+      lcd.classList.toggle("moving", !docked);
+      lcd.querySelector(".now .k").textContent = docked ? "本站" : "離開";
+      lcd.querySelector(".nx .k").textContent = docked ? "下一站" : "下一站 →";
+      elNow.textContent = STOPS[i][1];
+      elNext.textContent = i < N-1 ? STOPS[i+1][1] : "終點站，謝謝搭乘";
+    }
+  }
+  const req = () => { if(!ticking){ ticking = true; requestAnimationFrame(update); } };
+  addEventListener("scroll", req, {passive:true});
+  addEventListener("resize", req);
+  new ResizeObserver(req).observe(document.body);
+  update();
 })();
 </script>

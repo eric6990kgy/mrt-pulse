@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>隔日捷運進站人數預測</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+/* 報告模式：沿用主網站（index.html）的視覺——紙白底、Noto Sans TC + IBM Plex Mono、路線色站牌。
+   前七站是一條直線、每章一個路線色；最後一站，直線彎回真實路線，整個路網長出來。投影用，固定淺色。 */
+:root{color-scheme:light;
+  --paper:#FDFDFB;--ink:#1A1D21;--body:#4A5260;--muted:#5F6876;--card:#F1F3F5;--hair:#DDE1E6;--edge:#8E97A3;
+  --sans:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  --sh:0 0 0 1px #1A1D210a,0 2px 4px #1A1D210a,0 12px 28px -10px #1A1D2124,0 30px 60px -30px #1A1D2130;
+  --glass:#FDFDFBeb;
+  --lc:#1A1D21;--lt:#fff}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{color:var(--ink);font:16px/1.6 var(--sans);overflow:hidden;
+  background:radial-gradient(1400px 800px at 82% -12%,#E3EEF8 0%,#E3EEF800 62%),radial-gradient(1100px 700px at -8% 112%,#F8ECE6 0%,#F8ECE600 60%),
+    linear-gradient(180deg,#F3F6F8 0%,var(--paper) 55%)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(130% 100% at 50% 45%,#0000 60%,#1A1D210d 100%)}
+.num,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+button:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+
+/* 3D 站名標籤：和網站的站牌同一個樣子 */
+.tag{position:absolute;left:0;top:0;display:flex;align-items:center;gap:8px;background:var(--paper);color:var(--ink);border:2.5px solid var(--lc);
+  font-size:clamp(13px,1vw,16px);font-weight:700;padding:3px 11px 3px 7px;border-radius:8px;white-space:nowrap;box-shadow:0 4px 12px #1A1D2122;transition:background .3s,color .3s}
+.tag em{font:600 .85em var(--mono);font-style:normal;color:var(--muted)}
+.tag.on{background:var(--lc);color:var(--lt)}.tag.on em{color:inherit;opacity:.75}
+.tag.train{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:500}
+
+/* 頂部：路線圖式的章節列 */
+header{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:max(12px,2.2vw,env(safe-area-inset-left,0px));right:max(12px,2.2vw,env(safe-area-inset-right,0px));
+  display:flex;gap:18px;align-items:center;justify-content:space-between;padding:6px 14px 6px 16px;border-radius:16px;background:var(--glass);
+  -webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);border:1px solid #DDE1E6aa;box-shadow:var(--sh);z-index:3}
+header .brand{display:flex;flex-direction:column;line-height:1.25;text-decoration:none;color:var(--ink);flex:none}
+header .brand b{font-weight:900;font-size:clamp(14px,1vw,17px)}
+header .brand small{font:400 clamp(11px,.75vw,13px) var(--mono);color:var(--muted);letter-spacing:.04em}
+#rail{display:flex;align-items:center;overflow-x:auto;scrollbar-width:none;padding:2px}
+#rail::-webkit-scrollbar{display:none}
+#rail button{display:flex;align-items:center;gap:8px;border:0;background:none;padding:3px 2px;cursor:pointer;font:inherit;font-weight:700;
+  font-size:clamp(13px,.95vw,16px);color:var(--muted);min-height:44px;flex:none;white-space:nowrap}
+#rail .chip{display:inline-grid;place-items:center;width:clamp(32px,2.1vw,40px);height:clamp(36px,2.4vw,44px);border:3px solid var(--lc);border-radius:8px;
+  background:var(--paper);font:600 clamp(12px,.85vw,14.5px) var(--mono);color:var(--ink);transition:background .3s,color .3s}
+#rail button:hover{color:var(--ink)}
+#rail button.done{color:var(--ink)}
+#rail button[aria-current=true]{color:var(--ink)}
+#rail button[aria-current=true] .chip{background:var(--lc);color:var(--lt)}
+#rail .seg{width:clamp(12px,1.5vw,34px);height:6px;border-radius:3px;background:var(--lc);margin:0 8px;flex:none;opacity:.25;transition:opacity .5s}
+#rail .seg.done{opacity:1}
+
+/* 左下：本站內容 */
+#panel{position:fixed;left:max(12px,2.2vw,env(safe-area-inset-left,0px));bottom:max(12px,2.4vh,env(safe-area-inset-bottom,0px));width:min(clamp(400px,38vw,640px),calc(100vw - 24px));
+  max-height:calc(100vh - var(--hh,70px) - 14px - max(12px,2.4vh));display:flex;flex-direction:column;background:var(--glass);
+  -webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3);
+  border:1px solid #DDE1E6aa;border-radius:18px;box-shadow:var(--sh);z-index:2;overflow:hidden}
+#panel::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--lc);transition:background .5s}
+#pbody{overflow:auto;padding:26px 30px 12px 32px;overscroll-behavior:contain;font-size:clamp(15px,1.15vw,19.5px);line-height:1.7}
+#pbody.in>*{animation:rise .55s cubic-bezier(.2,.7,.2,1) both}
+#pbody.in>*:nth-child(2){animation-delay:.06s}#pbody.in>*:nth-child(3){animation-delay:.12s}#pbody.in>*:nth-child(4){animation-delay:.18s}#pbody.in>*:nth-child(n+5){animation-delay:.24s}
+.stop-head{display:flex;align-items:center;gap:14px;margin:0 0 16px}
+.badge{display:inline-grid;place-items:center;align-content:center;width:clamp(46px,3.1vw,56px);height:clamp(52px,3.5vw,62px);border:3px solid var(--lc);border-radius:12px;
+  font-family:var(--mono);line-height:1.05;flex:none;background:var(--paper);box-shadow:0 3px 8px -3px #1A1D2133}
+.badge small{font-size:.58em;color:var(--muted);font-weight:600;letter-spacing:.12em}
+.badge b{font-size:1.15em}
+.kicker{font-weight:700;color:var(--muted);font-size:.82em;letter-spacing:.08em;display:flex;align-items:center;gap:10px}
+.kicker::after{content:"";width:clamp(24px,3vw,56px);height:2px;border-radius:2px;background:var(--lc);opacity:.55}
+#panel h1{font:900 clamp(25px,2.45vw,41px)/1.25 var(--sans);letter-spacing:.005em;margin:0 0 18px;text-wrap:balance;color:var(--ink)}
+#panel p{margin:0 0 12px;color:var(--body)}
+#panel p b{color:var(--ink)}
+ol.sum{margin:0 0 12px;padding-left:1.3em;display:grid;gap:6px;color:var(--body)}ol.sum b{color:var(--ink)}
+mark{background:linear-gradient(transparent 58%,color-mix(in srgb,var(--lc) 30%,transparent) 58%) no-repeat 0 0/100% 100%;color:inherit;padding:0 .06em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+#pbody.in mark{animation:hl .8s .55s cubic-bezier(.3,.7,.2,1) both}
+@keyframes hl{from{background-size:0 100%}}
+#screen.in table.t tr{animation:rise .5s cubic-bezier(.2,.7,.2,1) both}
+#screen.in table.t tr:nth-child(2){animation-delay:.18s}#screen.in table.t tr:nth-child(3){animation-delay:.24s}#screen.in table.t tr:nth-child(4){animation-delay:.3s}
+#screen.in table.t tr:nth-child(5){animation-delay:.36s}#screen.in table.t tr:nth-child(6){animation-delay:.42s}#screen.in table.t tr:nth-child(n+7){animation-delay:.48s}
+#screen.in .scr+.scr{animation:rise .6s .35s cubic-bezier(.2,.7,.2,1) both}
+.chart .draw{stroke-dasharray:1000;animation:draw 1.8s .35s cubic-bezier(.4,0,.2,1) both}
+@keyframes draw{from{stroke-dashoffset:1000}to{stroke-dashoffset:0}}
+#rail button[aria-current=true] .chip{animation:pop .5s cubic-bezier(.3,1.6,.5,1)}
+@keyframes pop{40%{transform:scale(1.14)}}
+dl.steps{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 16px;margin:0 0 6px;line-height:1.62}
+dl.steps dt,dl.steps dd{padding:10px 0;border-top:1px solid #DDE1E6b0}
+dl.steps dt:first-of-type,dl.steps dt:first-of-type+dd{border-top:0;padding-top:2px}
+dl.steps dt{font-weight:700;font-size:.78em;color:var(--ink);white-space:nowrap;display:flex;align-items:flex-start;gap:8px;padding-top:calc(10px + .28em);letter-spacing:.02em}
+dl.steps dt:first-of-type{padding-top:calc(2px + .28em)}
+dl.steps dt::before{content:"";width:.78em;height:.78em;margin-top:.32em;border-radius:50%;border:2.5px solid var(--lc);background:var(--paper);flex:none}
+dl.steps dt.h::before{background:var(--lc)}
+dl.steps dd{margin:0;color:var(--body)}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:8px 0 14px}
+.kpis div{border-top:4px solid var(--lc);padding-top:8px;font-size:.8em;color:var(--muted);line-height:1.35;font-weight:500}
+.kpis strong{display:block;font:900 clamp(26px,2.8vw,46px)/1.12 var(--mono);letter-spacing:-.02em;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums;margin-bottom:2px}
+.hint{font-size:.84em;color:var(--muted);border-top:1px solid var(--hair);padding-top:10px;margin-top:8px}
+.pfoot{display:flex;align-items:center;gap:8px;padding:10px 14px 12px 32px;border-top:1px solid #DDE1E6b0;background:#F1F3F566}
+.pfoot small{flex:1;font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+#timer{font:600 12.5px var(--mono);border:2px solid var(--edge);background:var(--paper);color:var(--ink);border-radius:999px;padding:2px 10px;min-height:30px;cursor:pointer}
+#timer.ok{background:var(--ink);color:#fff;border-color:var(--ink)}
+#timer.over{background:#D90F33;border-color:#D90F33;color:#fff}
+kbd{font:600 11px var(--mono);border:1px solid var(--edge);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--paper);color:var(--ink)}
+.pfoot button{font:inherit;font-weight:700;font-size:15px;min-width:44px;min-height:44px;border-radius:12px;border:1.5px solid var(--hair);background:var(--paper);color:var(--ink);cursor:pointer;padding:0 16px;transition:transform .15s,opacity .2s,background .4s,box-shadow .2s}
+.pfoot button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 14px -6px #1A1D2155}
+.pfoot #next{background:var(--lc);color:var(--lt);border-color:transparent;padding:0 20px}
+.pfoot button:disabled{opacity:.25;cursor:default}
+
+/* 右上：圖表卡片 */
+#screen{position:fixed;right:calc(max(12px,2.2vw,env(safe-area-inset-right,0px)) - 28px);top:calc(var(--hh,70px) + 10px);width:calc(clamp(360px,34vw,600px) + 56px);
+  max-height:calc(100vh - var(--hh,70px) - 10px - max(12px,2.4vh) - 30px);overflow:auto;z-index:2;scrollbar-width:none;
+  display:flex;flex-direction:column;gap:14px;padding:4px 28px 36px;pointer-events:none}
+#screen::-webkit-scrollbar{display:none}
+#screen .scr{pointer-events:auto}
+#screen.in{animation:rise .55s .1s cubic-bezier(.2,.7,.2,1) both}
+#screen:empty{display:none}
+#screen>div[style*="height"]{display:none}
+.scr{position:relative;background:var(--glass);-webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3);
+  border:1px solid #DDE1E6aa;border-radius:18px;overflow:hidden;font-size:clamp(13px,1vw,16.5px);box-shadow:var(--sh);flex:none}
+.scr::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;background:var(--lc)}
+#panel .scr{margin-top:12px}
+.bar0{display:flex;flex-direction:column;gap:2px;padding:18px 20px 6px}
+.bar0 b{font-size:1.1em;font-weight:700;letter-spacing:.01em}.bar0 small{font:400 .8em var(--mono);color:var(--muted);letter-spacing:.02em}
+.body{padding:8px 20px 14px}
+.foot{font-size:.8em;color:var(--muted);padding:9px 20px 11px;border-top:1px solid #DDE1E6b0;background:#F1F3F566}
+table.t{width:100%;border-collapse:collapse;font-size:1em}
+table.t th{text-align:left;font-weight:500;font-size:.82em;letter-spacing:.04em;color:var(--muted);border-bottom:1.5px solid #1A1D21aa;padding:6px 8px;white-space:nowrap}
+table.t td{padding:7px 8px;border-top:1px solid #DDE1E6b0}
+table.t tr:nth-child(2) td{border-top:0}
+table.t .n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--body)}
+table.t tr.me td{font-weight:700;color:var(--ink);background:color-mix(in srgb,var(--lc) 12%,transparent)}
+table.t tr.me td:first-child{box-shadow:inset 4px 0 0 var(--lc)}
+.bars{display:grid;gap:8px}
+.brow{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3.6em;gap:8px;align-items:center;font-size:.95em}
+.brow div{height:12px;background:#C5CBD3;border-radius:6px;transform-origin:left;animation:grow .9s cubic-bezier(.2,.7,.2,1) both}
+.brow.me div{background:var(--lc)}
+.brow em{font:600 1em var(--mono);font-style:normal;text-align:right}
+.brow span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes grow{from{transform:scaleX(0)}}
+.chart svg{display:block;width:100%;height:auto}
+.chart text{font-size:12px;fill:var(--muted);font-family:var(--mono)}
+.lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.88em;color:var(--body);margin-top:6px}
+.lg span{display:flex;align-items:center;gap:6px}.lg i{width:18px;height:3px;flex:none}
+.tl{display:grid;grid-template-columns:repeat(46,1fr);gap:1px;margin:8px 0 6px}
+.tl b{height:22px;background:var(--hair)}.tl b.tr{background:var(--ink)}.tl b.te{background:var(--lc)}
+.tlx{display:grid;grid-template-columns:repeat(46,1fr);font:400 .82em var(--mono);color:var(--muted);white-space:nowrap}
+.links{display:grid;gap:8px}
+.links a{display:flex;justify-content:space-between;gap:10px;align-items:center;border:1.5px solid var(--hair);border-radius:12px;padding:12px 14px;text-decoration:none;color:var(--ink);font-weight:700;background:var(--paper);transition:border-color .2s,transform .15s,box-shadow .2s}
+.links a:hover{border-color:var(--ink);transform:translateY(-1px);box-shadow:0 6px 14px -6px #1A1D2144}.links a small{font-weight:400;color:var(--muted)}
+.src{display:grid;gap:8px}
+.src div{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:10px;border-top:1px solid var(--hair);padding-top:7px}
+.src div b{font:600 .95em var(--mono);border:2px solid var(--lc);border-radius:6px;padding:0 6px;height:fit-content;text-align:center}
+
+#legend{position:fixed;right:max(12px,2.2vw,env(safe-area-inset-right,0px));bottom:max(12px,2.4vh,env(safe-area-inset-bottom,0px));display:flex;gap:12px;align-items:center;
+  background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid #DDE1E6aa;border-radius:12px;padding:8px 14px;font-size:clamp(12.5px,.9vw,15px);font-weight:500;box-shadow:var(--sh);z-index:2;max-width:clamp(360px,34vw,600px)}
+#legend .pil{width:10px;height:18px;background:var(--edge);border-radius:2px;flex:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-weight:700;background:var(--paper);z-index:9}
+@media(max-width:1400px){#rail .nm{display:none}#rail button[aria-current=true] .nm{display:inline}}
+@media(max-width:1100px){#legend{display:none}header .brand small{display:none}}
+@media(max-width:760px){header .brand{display:none}#rail .seg{width:10px;margin:0 4px}}
+@media(max-width:600px){
+  header{top:calc(8px + env(safe-area-inset-top,0px));left:8px;right:8px;padding:4px 8px}
+  #panel{left:0;right:0;bottom:0;width:auto;max-height:56vh;border-radius:18px 18px 0 0}
+  #panel::before{right:0;bottom:auto;width:auto;height:5px}
+  #pbody{padding:18px 16px 6px}.pfoot{padding:8px 12px calc(12px + env(safe-area-inset-bottom,0px)) 16px}.pfoot .kb,#plan{display:none}
+  .kpis strong{font-size:24px}
+}
+@media(prefers-reduced-motion:reduce){#pbody.in>*,#screen.in,.brow div,mark,table.t tr,.scr,.chart .draw,.chip{animation:none!important}}
+</style>
+</head>
+<body>
+<div id="load">載入中…</div>
+<div id="stage"><canvas id="cv" aria-label="一條捷運路線串起報告的各個章節，最後展開成台北捷運路網"></canvas></div>
+<div id="labels"></div>
+<header>
+  <a class="brand" href="./"><b>隔日捷運進站人數預測</b><small>MRT PULSE · 2026</small></a>
+  <nav id="rail" aria-label="章節"></nav>
+</header>
+<section id="panel"><div id="pbody" aria-live="polite"></div>
+  <div class="pfoot"><small><button id="timer" type="button" title="按一下開始／歸零">⏱ 開始計時</button><span id="plan"></span><span class="kb"><kbd>←</kbd> <kbd>→</kbd> 換站</span></small><button id="prev" aria-label="上一站">←</button><button id="next">下一站 →</button></div></section>
+<aside id="screen"></aside>
+<div id="legend" hidden><span class="pil"></span><span id="lgText"></span></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(async function(){
+"use strict";
+const $ = id => document.getElementById(id);
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const HOURS = [0,1,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23];
+const ORDER = [2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,0,1];
+const HIX = {}; HOURS.forEach((h,i)=>HIX[h]=i);
+const LAT0 = 25.06, LON0 = 121.52, K = 400, CL = Math.cos(LAT0*Math.PI/180);
+const LINE_Y = {R:1.0,BL:1.5,G:2.0,O:2.5,Y:3.2,BR:3.8};
+const H_SCALE = 11/18000;
+const xz = (lon,lat) => [(lon-LON0)*CL*K, -(lat-LAT0)*K];
+const clean = n => n.replace(/^(BL|Y)(?=板橋)/,"").replace(/^大橋頭站$/,"大橋頭");
+const nf = new Intl.NumberFormat("zh-TW");
+const wan = v => (v/10000).toFixed(v>=1e5?0:1)+" 萬";
+
+/* ---------- 章節：每章一個路線色 ---------- */
+const COL = {r:["#D90F33","#fff"], bl:["#0B6BBF","#fff"], g:["#0E8F5B","#fff"], o:["#D9541E","#fff"], p:["#7B4BB0","#fff"], br:["#A8742A","#fff"], y:["#E6B800","#1A1D21"], t:["#12899B","#fff"], k:["#1A1D21","#fff"]};
+const NOTE = "測試期 2026/1–10；模型僅使用預測日之前的資料";
+const LG2 = "柱高＝2026/10/16（五）18 時各站進站人數；黃圈＝前一晚預測值";
+const CH = [
+ {nav:"研究問題", st:"台北車站", lc:"r", k:"專題報告", h:"隔日捷運進站人數預測：<mark>前一晚</mark>能預測多準？",
+  body:"<p><b>目標：</b>於預測日前一晚，僅使用當時可取得的資訊，預測隔日台北捷運 120 個車站、每小時的進站人數。</p><p><b>用途：</b>班距調度、站務人力配置，以及颱風、大型活動等異常日的事前應變。</p>",
+  kpis:[["6.2%","站 × 小時 WAPE"],["2.4%","全網 × 日 WAPE"],["−45%","相較基準模型的誤差"]], hint:"WAPE（加權絕對百分比誤差）定義見第 03 站",
+  pil:{d:"2026-10-16",h:8,ring:"pred"}, shot:[66,24,27]},
+ {nav:"資料", st:"西門", lc:"bl", k:"資料與時間切分", h:"只使用<mark>預測時點可得</mark>的資訊",
+  steps:[["進站量","北捷各站逐時進站人數。訓練期 2023–2025，測試期 2026/1–10。"],["天氣","前一晚發布的隔日雨量預報，而非事後觀測值，以避免資訊洩漏。"],["日曆","國定假日、補班日、連假、颱風停班停課公告。"],["活動","大巨蛋、小巨蛋等場館的演唱會、球賽、展覽場次。"]],
+  card:"timeline", pil:{d:"2026-10-16",h:8,ring:"pred"}, shot:[40,20,24]},
+ {nav:"基準", st:"中正紀念堂", lc:"g", k:"評估指標與基準模型", h:"基準模型：<mark>過去 4 週同時段</mark>的中位數",
+  steps:[["WAPE","Σ|預測 − 實際| ÷ Σ實際。以人數加權，大站的誤差影響較大。"],["基準","過去 4 週、同星期、同小時進站量的中位數。WAPE 11.4%。"],["切換基準","平日放假或颱風停班改用過去 4 個星期日；補班日改用過去 4 個平日。WAPE 9.2%。"],["本模型","於切換基準之上加入天氣、日曆與活動特徵。WAPE 6.2%。"]],
+  card:"baseline", pil:{d:"2026-10-16",h:8,ring:"pred"}, shot:[40,20,24]},
+ {nav:"模型", st:"東門", lc:"o", k:"模型選擇與特徵重要度", h:"五種方法比較，<mark>XGBoost</mark> 誤差最低",
+  steps:[["比較","相同測試期（2026/7–10）下，XGBoost 站 × 小時 WAPE 6.69%，優於 LightGBM、CatBoost 與 LSTM。"],["理由","資料為表格型態，且多為二元特徵（假日、颱風），樹模型處理效果佳；訓練時間短，可每日重新訓練。"],["損失函數","改以進站量加權的絕對誤差訓練，使訓練目標與 WAPE 一致。"],["重要度","切換基準占 76%；模型的主要貢獻在於修正基準失準的日子（颱風、節日、活動）。"]],
+  card:"modelsImp", pil:{d:"2026-10-10",h:17,ring:"pred"}, shot:[40,20,24]},
+ {nav:"GNN", st:"忠孝新生", lc:"t", k:"延伸實驗：圖神經網路", h:"周邊車站關聯：前一晚無效，<mark>即時更新</mark>時有效",
+  steps:[["動機","鄰近車站可能同屬一個商圈（如中山–台北車站、市政府–台北 101），運量變化或有連動。"],["前一晚","以圖神經網路（GNN）連接軌道相鄰、步行 1 公里內、歷史運量相關的車站。WAPE 約 6.9%，高於 XGBoost 的 6.2%，連邊與否無明顯差異。"],["即時更新","每個整點以當天實際進站量修正未來 1–3 小時的預測，誤差由 6.25% 降至約 5.4%；加入鄰站後 GRU 由 5.51% 降至 5.44%，XGBoost 為 5.40%。"],["解讀","前一晚時，商圈的共同變動已由日期、時段與天氣解釋；當天的實際人潮才帶有新資訊，鄰站資料因此開始有用。"]],
+  card:"gnn", pil:{d:"2026-10-10",h:17,ring:"pred"}, shot:[40,20,24]},
+ {nav:"颱風", st:"忠孝復興", lc:"p", k:"颱風停班日", h:"颱風停班日：以<mark>前一晚雨量預報</mark>估計運量",
+  steps:[["困難","停班日運量僅為平日的 1–3 成，且樣本稀少（測試期 4 天），一般模型難以學習。"],["方法","以星期日運量為基準，依前一晚預報的隔日雨量估計剩餘比例，再套用逐時分布與各站係數。"],["結果","颱風停班日 WAPE 由 54% 降至 43%。"],["風速","曾加入預報陣風，但陣風預報準確度不足，WAPE 反升至 73%，故不採用。"]],
+  card:"typhoon", pil:{d:"2026-10-23",h:8,ring:"2026-10-16"}, shot:[40,20,24]},
+ {nav:"結果", st:"南京復興", lc:"br", k:"結果與穩健性", h:"一般日 WAPE <mark>5.7%</mark>，四段回測皆優於基準",
+  steps:[["分日型","測試期一般日 5.7%、假日 12.0%、颱風停班日 43.0%。"],["滾動回測","Walk-forward：每段僅以該段之前的資料訓練。四段期間皆優於兩種基準，相較切換基準誤差降低 20–30%。"],["顯著性","以日為單位進行 bootstrap，模型與切換基準的 WAPE 差，95% 信賴區間於四段期間皆不含 0。"]],
+  card:"accuracy", pil:{d:"2026-10-16",h:18,ring:"pred"}, shot:[40,20,24]},
+ {nav:"限制", st:"松山機場", lc:"y", k:"研究限制與未來工作", h:"研究限制與<mark>未來工作</mark>",
+  steps:[["颱風","停班日 WAPE 仍達 43%；可驗證樣本僅 4 天，且受雨量預報誤差影響。"],["新車站","無歷史資料。廣慈/奉天宮站通車首週高估約 20 倍，目前以簡單基準替代。"],["活動","僅有活動場次資訊，缺乏規模資料（入場人數）。"],["未來工作","納入活動規模（場館容量、售票數）、改用逐時雨量預報、建立每日自動化預測流程。"]],
+  card:"limits", pil:{d:"2026-10-16",h:18,ring:"pred"}, shot:[40,20,24]},
+ {nav:"結論", st:null, lc:"k", k:"結論", h:"前一晚即可提供<mark>逐站逐時</mark>的隔日預測",
+  body:"<ol class=\"sum\"><li><b>切換基準</b>：依日型選擇對照週，WAPE 11.4% → 9.2%。</li><li><b>加權損失</b>：訓練目標與評估指標一致，XGBoost 降至 6.2%。</li><li><b>颱風模組</b>：以雨量預報估計停班日運量，54% → 43%。</li><li><b>驗證</b>：四段滾動回測皆優於基準，且統計上顯著。</li></ol><p>接下來以網站進行實際示範。</p>",
+  card:"links", hint:"謝謝聆聽 · 敬請指教", pil:{d:"2026-10-16",h:18,ring:"pred"}, lg:LG2, shot:null}
+];
+const lcOf = c => COL[c.lc][0], ltOf = c => COL[c.lc][1];
+const pad2 = i => String(i+1).padStart(2,"0");
+// 每站的建議時間（秒）：講 12 分鐘、問答 3 分鐘
+const PLAN = [[0,60],[60,150],[150,240],[240,330],[330,400],[400,520],[520,600],[600,660],[660,720]];
+
+/* ---------- 資料 ---------- */
+const get = f => fetch("data/"+f,{cache:"no-cache"}).then(r=>{ if(!r.ok) throw new Error(f); return r.json(); });
+let LINES, STA, EDG, DAYS, HR;
+try{ [LINES, STA, EDG, DAYS, HR] = await Promise.all(["lines.json","stations.json","flow_edges.json","days.json","hourly_2026-10.json"].map(get)); }
+catch(e){ $("load").textContent = "資料載入失敗"; return; }
+const DAY = {}; DAYS.forEach(d=>DAY[d.d]=d);
+
+/* ---------- 場景 ---------- */
+const cv = $("cv");
+const renderer = new THREE.WebGLRenderer({canvas:cv, antialias:true, alpha:true});
+let PR = Math.min(devicePixelRatio,1.5); renderer.setPixelRatio(PR); renderer.setClearColor(0x000000, 0);
+const scene = new THREE.Scene();          // 背景交給 CSS 的天空漸層
+scene.fog = new THREE.Fog(0xF6F7F6, 120, 380);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.3, 900);
+const controls = new THREE.OrbitControls(camera, cv);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI*0.46; controls.minDistance = 6; controls.maxDistance = 240;
+scene.add(new THREE.HemisphereLight(0xFFFFFF, 0xC4CBD2, 0.95));
+const sun = new THREE.DirectionalLight(0xFFFFFF, 0.5); sun.position.set(-50,120,60); scene.add(sun);
+const DUMMY = new THREE.Object3D();
+
+// 車站
+const stIndex = {};
+STA.forEach(s=>{ const n=clean(s.name), [x,z]=xz(s.lon,s.lat); if(!stIndex[n]) stIndex[n]={name:n,x,z,colors:new Set()}; s.lines.forEach(c=>stIndex[n].colors.add(c)); });
+const stList = Object.values(stIndex), NS = stList.length;
+const bx = stList.map(s=>s.x), bz = stList.map(s=>s.z);
+const CX = (Math.min(...bx)+Math.max(...bx))/2, CZ = (Math.min(...bz)+Math.max(...bz))/2;
+const SPAN = Math.max(Math.max(...bx)-Math.min(...bx), Math.max(...bz)-Math.min(...bz));
+
+// 整個路網放在一個群組：前七站隱藏，結論才「長」出來
+const net = new THREE.Group(); net.visible = false; net.scale.y = 0.001; scene.add(net);
+const netMats = [];
+const netMat = m => { m.transparent = true; m.opacity = 0; netMats.push(m); return m; };
+const land = new THREE.Mesh(new THREE.CircleGeometry(SPAN*0.95, 72), netMat(new THREE.MeshLambertMaterial({color:0xF1F3F5})));
+land.rotation.x = -Math.PI/2; land.position.set(CX,0,CZ); net.add(land);
+
+const pillarGeo = new THREE.CylinderGeometry(0.42,0.42,1,12); pillarGeo.translate(0,0.5,0);
+const ringGeo = new THREE.TorusGeometry(0.72,0.08,5,20); ringGeo.rotateX(Math.PI/2);
+const dotGeo = new THREE.CylinderGeometry(0.62,0.62,0.18,14);
+const pillarIM = new THREE.InstancedMesh(pillarGeo, new THREE.MeshLambertMaterial({color:0xffffff}), NS);
+const ringIM = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({color:0xE0A800}), NS);
+const dotIM = new THREE.InstancedMesh(dotGeo, new THREE.MeshLambertMaterial({color:0xffffff}), NS);
+[pillarIM, ringIM, dotIM].forEach(m=>m.instanceMatrix.setUsage(THREE.DynamicDrawUsage));
+stList.forEach((s,i)=>{
+  const cols=[...s.colors];
+  pillarIM.setColorAt(i, cols.length>1 ? new THREE.Color(0x8E97A3) : new THREE.Color(cols[0]).lerp(new THREE.Color(0xffffff),0.25));
+  dotIM.setColorAt(i, new THREE.Color(cols.length>1 ? 0x1A1D21 : 0xffffff));
+  s.h=0; s.r=0; s.th=0; s.tr=0; s.v=0;
+});
+scene.add(pillarIM, ringIM, dotIM);
+function nearestSt(x,z){ let b=null,bd=1e9; for(const s of stList){ const d=(s.x-x)**2+(s.z-z)**2; if(d<bd){bd=d;b=s;} } return b; }
+
+// 真實路線
+const SUB = 12;
+const routes = LINES.map(l=>{
+  const y = LINE_Y[l.line] ?? 1.5;
+  const ctrl = l.path.map(([lon,lat])=>{ const [x,z]=xz(lon,lat); return new THREE.Vector3(x,y,z); });
+  const curve = new THREE.CatmullRomCurve3(ctrl,false,"centripetal");
+  const N = ctrl.length, pts = [];
+  for(let i=0;i<(N-1)*SUB+1;i++) pts.push(curve.getPoint(i/((N-1)*SUB)));
+  net.add(new THREE.Mesh(new THREE.TubeGeometry(curve,(N-1)*SUB,0.2,6,false), netMat(new THREE.MeshLambertMaterial({color:l.color, emissive:l.color, emissiveIntensity:0.15}))));
+  const cum=[0]; for(let i=1;i<pts.length;i++) cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));
+  const stS = ctrl.map((_,i)=>cum[i*SUB]);
+  return {key:l.line, color:l.color, col:new THREE.Color(l.color), y, N, pts, cum, stS, L:cum[cum.length-1], names:ctrl.map(p=>nearestSt(p.x,p.z).name), shuttle:N<=3};
+});
+{ const pos=[]; routes.forEach(r=>{ if(r.y>1.2) for(let i=0;i<r.pts.length;i+=SUB/2) pos.push([r.pts[i].x,r.pts[i].z,r.y]); });
+  const g=new THREE.CylinderGeometry(0.06,0.06,1,5); g.translate(0,0.5,0);
+  const im=new THREE.InstancedMesh(g,netMat(new THREE.MeshLambertMaterial({color:0xB7C0C6})),pos.length);
+  pos.forEach(([x,z,h],i)=>{ DUMMY.position.set(x,0,z); DUMMY.scale.set(1,h,1); DUMMY.updateMatrix(); im.setMatrixAt(i,DUMMY.matrix); }); DUMMY.scale.set(1,1,1); net.add(im); }
+
+/* 其他列車：照固定班距在各線來回跑（只在結論出現） */
+const bgGeo = new THREE.BoxGeometry(0.5,0.42,1.8);
+const MAXB = 260;
+const bgIM = new THREE.InstancedMesh(bgGeo, netMat(new THREE.MeshLambertMaterial({color:0xffffff})), MAXB);
+bgIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); bgIM.setColorAt(0,new THREE.Color()); bgIM.frustumCulled=false; bgIM.count=0; net.add(bgIM);
+const V = 2.3, DWELL = 0.45;
+routes.forEach(r=>{
+  const segT=[]; for(let i=0;i<r.N-1;i++) segT.push(Math.max(0.8,(r.stS[i+1]-r.stS[i])/V));
+  const mk = a => { const dep=[0],arr=[]; let t=0; a.forEach(s=>{ t+=s; arr.push(t); t+=DWELL; dep.push(t); }); return {dep,arr,total:arr[arr.length-1]}; };
+  r.tl=[mk(segT), mk([...segT].reverse())]; r.hw = r.shuttle?8:(r.key==="BR"?4:6);
+});
+const P = new THREE.Vector3(), Dv = new THREE.Vector3();
+function arcPoint(pts,cum,L,s,out,dir){
+  s=Math.min(Math.max(s,0),L); let lo=0,hi=cum.length-1;
+  while(hi-lo>1){ const m=(lo+hi)>>1; if(cum[m]<=s) lo=m; else hi=m; }
+  const a=pts[lo],b=pts[hi],f=(s-cum[lo])/((cum[hi]-cum[lo])||1);
+  out.lerpVectors(a,b,f); if(dir) dir.subVectors(b,a).setY(0).normalize(); return lo;
+}
+function trainS(r,d,e){
+  const tl=r.tl[d], n=r.N-1; let i=0; while(i<n-1 && e>=tl.dep[i+1]) i++;
+  let f; if(e<tl.dep[i]) f=0; else if(e>=tl.arr[i]) f=1; else { const x=(e-tl.dep[i])/(tl.arr[i]-tl.dep[i]); f=x-Math.sin(2*Math.PI*x)/(2*Math.PI); }
+  const si = d===0?i:n-1-i, a = d===0?r.stS[si]:r.stS[si+1], b = d===0?r.stS[si+1]:r.stS[si];
+  return a+(b-a)*f;
+}
+function drawBg(tau){
+  let k=0;
+  for(const r of routes){ for(let d=0;d<2;d++){ const tl=r.tl[d], cyc=tl.total+3;
+    for(let j=0;j*r.hw<cyc;j++){ if(k>=MAXB) break;
+      const e=((tau-j*r.hw)%cyc+cyc)%cyc; if(e>tl.total) continue;
+      arcPoint(r.pts,r.cum,r.L,trainS(r,d,e),P,Dv); const side=d===0?1:-1;
+      DUMMY.position.set(P.x-Dv.z*0.34*side, r.y+0.38, P.z+Dv.x*0.34*side);
+      DUMMY.lookAt(DUMMY.position.x+Dv.x*side, DUMMY.position.y, DUMMY.position.z+Dv.z*side); DUMMY.updateMatrix();
+      bgIM.setMatrixAt(k,DUMMY.matrix); bgIM.setColorAt(k,r.col); k++; } } }
+  bgIM.count=k; bgIM.instanceMatrix.needsUpdate=true; if(bgIM.instanceColor) bgIM.instanceColor.needsUpdate=true;
+  DUMMY.rotation.set(0,0,0);
+}
+
+/* ---------- 報告路線：先算出真實軌道上的路徑，再對應到一條直線 ---------- */
+const FIDX = {}; EDG.stations.forEach((n,i)=>FIDX[n]=i);
+const adj = {}; EDG.segs.forEach(([a,b,c])=>{ (adj[a]=adj[a]||[]).push([b,c]); (adj[b]=adj[b]||[]).push([a,c]); });
+function hops(A,B){   // 最少站數、轉乘加 3
+  const key=(n,c)=>n+"|"+c, dist=new Map([[key(A,""),0]]), prev=new Map(), pq=[[0,A,""]];
+  while(pq.length){
+    pq.sort((x,y)=>x[0]-y[0]); const [d,n,c]=pq.shift();
+    if(n===B){ const out=[]; let k=key(n,c); while(prev.has(k)){ const [pn,pc,mc]=prev.get(k); out.unshift([pn,+k.split("|")[0],mc]); k=key(pn,pc); } return out; }
+    if(d>dist.get(key(n,c))) continue;
+    for(const [m,mc] of adj[n]||[]){ const nd=d+1+(c&&mc!==c?3:0), k=key(m,mc); if(nd<(dist.get(k)??1e9)){ dist.set(k,nd); prev.set(k,[n,c,mc]); pq.push([nd,m,mc]); } }
+  }
+  return [];
+}
+const tour = {pts:[], seg:[], cum:[0], at:[], pi:[]};
+function pushPt(p,ci){ const T=tour; if(T.pts.length){ const q=T.pts[T.pts.length-1]; const d=q.distanceTo(p); if(d<1e-4) return; T.cum.push(T.cum[T.cum.length-1]+d); } T.pts.push(p.clone()); T.seg.push(ci); }
+CH.forEach((c,ci)=>{
+  if(!c.st){ tour.at.push(tour.at[tour.at.length-1]||0); tour.pi.push(tour.pi[tour.pi.length-1]||0); return; }
+  if(!tour.pts.length){ const s=stIndex[c.st]; const r=routes.find(r=>r.names.includes(c.st)); pushPt(new THREE.Vector3(s.x,r?r.y:1,s.z), ci); }
+  else {
+    const prevSt = CH.slice(0,ci).reverse().find(x=>x.st).st;
+    for(const [a,b,col] of hops(FIDX[prevSt], FIDX[c.st])){
+      const an=EDG.stations[a], bn=EDG.stations[b];
+      let done=false;
+      for(const r of routes){ if(r.color!==col) continue;
+        for(let i=0;i<r.N;i++){ if(r.names[i]!==an) continue; const j = r.names[i+1]===bn ? i+1 : (r.names[i-1]===bn ? i-1 : -1); if(j<0) continue;
+          const step = j>i?1:-1; for(let q=i*SUB; q!==j*SUB+step; q+=step) pushPt(r.pts[q], ci); done=true; break; }
+        if(done) break; }
+      if(!done){ const s=stIndex[bn]; pushPt(new THREE.Vector3(s.x, LINE_Y[(routes.find(r=>r.color===col)||{}).key]||1.5, s.z), ci); }
+    }
+  }
+  tour.at.push(tour.cum[tour.cum.length-1]); tour.pi.push(tour.pts.length-1);
+});
+tour.L = tour.cum[tour.cum.length-1];
+
+// 直線版：章節站等距排在一條直線上，每一段依它在真實軌道上的位置對應過去
+const SI = CH.map((c,i)=>c.st?i:-1).filter(i=>i>=0), NSI = SI.length;
+const STEP = 15, SY = 1.6;
+const SP = {}; SI.forEach((ci,k)=>SP[ci] = new THREE.Vector3(CX+(k-(NSI-1)/2)*STEP, SY, CZ));
+tour.sp = tour.pts.map((p,k)=>{
+  const ci = tour.seg[k], j = SI.indexOf(ci);
+  if(j<=0) return SP[SI[0]].clone();
+  const pc = SI[j-1], a = tour.at[pc], b = tour.at[ci], f = (tour.cum[k]-a)/((b-a)||1);
+  return new THREE.Vector3().lerpVectors(SP[pc], SP[ci], f);
+});
+tour.mp = tour.sp.map(v=>v.clone());   // 目前畫出來的位置（直線 → 真實路線之間）
+
+// 各段軌道，顏色＝要開往的那一章
+const segMesh = {}, segMats = [];
+SI.slice(1).forEach(ci=>{
+  const m = new THREE.MeshLambertMaterial({color:lcOf(CH[ci]), emissive:lcOf(CH[ci]), emissiveIntensity:0.25, transparent:true});
+  segMats.push(m); segMesh[ci] = new THREE.Mesh(new THREE.BufferGeometry(), m); scene.add(segMesh[ci]);
+});
+function buildTubes(){
+  SI.slice(1).forEach((ci,j)=>{
+    const pts = tour.mp.slice(tour.pi[SI[j]], tour.pi[ci]+1), mesh = segMesh[ci];
+    mesh.geometry.dispose();
+    mesh.geometry = pts.length<2 ? new THREE.BufferGeometry() : new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,false,"centripetal"), Math.min(400,Math.max(16,pts.length*3)), 0.42, 10, false);
+  });
+}
+// 只在直線階段出現的東西：頭尾延伸、高架支柱、地面帶
+const solo = new THREE.Group(); scene.add(solo);
+const soloMats = [];
+const soloMat = m => { m.transparent = true; soloMats.push(m); return m; };
+const x0 = SP[SI[0]].x - STEP*0.9, x1 = SP[SI[NSI-1]].x + STEP*0.9;
+function stub(xa,xb,col){ const g=new THREE.CylinderGeometry(0.42,0.42,xb-xa,10); g.rotateZ(Math.PI/2);
+  const m=new THREE.Mesh(g, soloMat(new THREE.MeshLambertMaterial({color:col, emissive:col, emissiveIntensity:0.25}))); m.position.set((xa+xb)/2,SY,CZ); solo.add(m); }
+stub(x0, SP[SI[0]].x, lcOf(CH[0])); stub(SP[SI[NSI-1]].x, x1, COL.k[0]);
+{ const strip = new THREE.Mesh(new THREE.PlaneGeometry(x1-x0+10, 7), soloMat(new THREE.MeshLambertMaterial({color:0xF1F3F5})));
+  strip.rotation.x = -Math.PI/2; strip.position.set((x0+x1)/2,0.01,CZ); solo.add(strip);
+  const n = Math.round((x1-x0)/3), g = new THREE.CylinderGeometry(0.09,0.09,1,6); g.translate(0,0.5,0);
+  const im = new THREE.InstancedMesh(g, soloMat(new THREE.MeshLambertMaterial({color:0xC3CAD2})), n+1);
+  for(let i=0;i<=n;i++){ DUMMY.position.set(x0+i*(x1-x0)/n,0,CZ); DUMMY.scale.set(1,SY-0.3,1); DUMMY.updateMatrix(); im.setMatrixAt(i,DUMMY.matrix); }
+  DUMMY.scale.set(1,1,1); solo.add(im); }
+// 章節站：白心、路線色外圈
+const stMk = {};
+{ const ringG = new THREE.CylinderGeometry(1.0,1.0,0.5,28), coreG = new THREE.CylinderGeometry(0.64,0.64,0.56,28), coreMat = new THREE.MeshLambertMaterial({color:0xffffff});
+  SI.forEach(ci=>{ const g=new THREE.Group(); g.add(new THREE.Mesh(ringG, new THREE.MeshLambertMaterial({color:lcOf(CH[ci])}))); g.add(new THREE.Mesh(coreG, coreMat)); scene.add(g); stMk[ci]=g; }); }
+/* ---------- 背景：地面格線、直線兩側的淡色街廓 ---------- */
+{ const grid = new THREE.GridHelper(900, 180, 0xD9DEE3, 0xE6E9EC);
+  grid.material.transparent = true; grid.material.opacity = 0.55; grid.material.depthWrite = false;
+  grid.position.set(CX, 0.02, CZ); scene.add(grid);
+}
+// 直線階段的城市：河流、道路、公園、街廓、遠山、地標塔、雲與車流（展開成真實路網時一起淡出）
+let seed = 20261016; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
+const XM = (x0+x1)/2, XL = x0 - 90, XR = x1 + 90, ZN = CZ + 150, ZF = CZ - 150;
+// 河：斜斜穿過直線下方，另有一條支流
+const riverX = z => XM - 8 + 26*Math.sin((z-CZ)/38) + (z-CZ)*0.35;
+const riverX2 = z => x0 + 6 + 14*Math.sin((z-CZ)/24) - (z-CZ)*0.25;
+function ribbon(fx, za, zb, w, col, y){
+  const pts = []; for(let z=za; z>=zb; z-=2) pts.push(new THREE.Vector3(fx(z), y, z));
+  const pos = [], idx = [];
+  pts.forEach((p,i)=>{ const q = pts[Math.min(i+1,pts.length-1)], r = pts[Math.max(i-1,0)];
+    const dx = q.x-r.x, dz = q.z-r.z, L = Math.hypot(dx,dz)||1, nx = -dz/L*w/2, nz = dx/L*w/2;
+    pos.push(p.x+nx, y, p.z+nz, p.x-nx, y, p.z-nz);
+    if(i) idx.push(2*i-2, 2*i-1, 2*i, 2*i-1, 2*i+1, 2*i); });
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos,3)); g.setIndex(idx); g.computeVertexNormals();
+  solo.add(new THREE.Mesh(g, soloMat(new THREE.MeshLambertMaterial({color:col, side:THREE.DoubleSide}))));
+}
+ribbon(riverX, ZN, ZF, 16, 0xCFE3EE, 0.03); ribbon(riverX, ZN, ZF, 11, 0xA9CDE3, 0.05);
+ribbon(riverX2, CZ-20, ZF, 9, 0xCFE3EE, 0.03); ribbon(riverX2, CZ-20, ZF, 6, 0xA9CDE3, 0.05);
+const nearRiver = (x,z,pad) => Math.abs(x-riverX(z)) < 8+pad || (z < CZ-20 && Math.abs(x-riverX2(z)) < 4.5+pad);
+// 道路：垂直於直線的大街，加上幾條平行幹道
+const ROADX = []; for(let x=XL+10; x<XR; x+=24) if(!nearRiver(x,CZ,4)) ROADX.push(x);
+const ROADZ = [CZ-24, CZ+26, CZ-70, CZ+72];
+{ const mat = soloMat(new THREE.MeshLambertMaterial({color:0xE3E6E9}));
+  ROADX.forEach(x=>{ const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, ZN-ZF), mat); m.rotation.x=-Math.PI/2; m.position.set(x,0.04,CZ); solo.add(m); });
+  ROADZ.forEach(z=>{ const m = new THREE.Mesh(new THREE.PlaneGeometry(XR-XL, 2.6), mat); m.rotation.x=-Math.PI/2; m.position.set(XM,0.04,z); solo.add(m); }); }
+const onRoad = (x,z,pad) => ROADX.some(r=>Math.abs(x-r) < 1.3+pad) || ROADZ.some(r=>Math.abs(z-r) < 1.3+pad);
+// 街廓
+{ const NB = 900, g = new THREE.BoxGeometry(1,1,1); g.translate(0,0.5,0);
+  const im = new THREE.InstancedMesh(g, soloMat(new THREE.MeshLambertMaterial({color:0xffffff})), NB);
+  const cA = new THREE.Color(0xF4F6F7), cB = new THREE.Color(0xD9DFE5), tint = [0xE6EDF6,0xF4ECE2,0xE8F1EA].map(c=>new THREE.Color(c)), cc = new THREE.Color();
+  let k = 0;
+  for(let tries=0; tries<6000 && k<NB; tries++){
+    const side = rnd()<.5 ? -1 : 1, dz = 11 + Math.pow(rnd(),0.9)*135, x = XL + rnd()*(XR-XL), z = CZ + side*dz;
+    const sx = 1.4 + rnd()*3.4, sz = 1.4 + rnd()*3.4;
+    if(nearRiver(x,z,Math.max(sx,sz)/2+1) || onRoad(x,z,Math.max(sx,sz)/2+0.6)) continue;
+    const far = Math.min(1,(dz-11)/135), h = 0.3 + Math.pow(rnd(),2.3)*(1.4 + 4.5*far) * (side<0 ? 1.7 : 0.75);
+    DUMMY.position.set(x, 0, z); DUMMY.scale.set(sx, h, sz); DUMMY.updateMatrix(); im.setMatrixAt(k, DUMMY.matrix);
+    im.setColorAt(k, rnd()<.18 ? cc.copy(tint[k%3]) : cc.copy(cA).lerp(cB, rnd()*0.85)); k++;
+  }
+  im.count = k; DUMMY.scale.set(1,1,1); solo.add(im); }
+// 公園與行道樹：河岸和大街兩側
+{ const NT = 520, g = new THREE.IcosahedronGeometry(0.75, 0); g.scale(1,1.25,1); g.translate(0,1.1,0);
+  const trunk = new THREE.CylinderGeometry(0.1,0.12,0.6,5); trunk.translate(0,0.3,0);
+  const im = new THREE.InstancedMesh(g, soloMat(new THREE.MeshLambertMaterial({color:0xffffff, flatShading:true})), NT);
+  const tim = new THREE.InstancedMesh(trunk, soloMat(new THREE.MeshLambertMaterial({color:0xC9BBA8})), NT);
+  const gA = new THREE.Color(0xC4DCBD), gB = new THREE.Color(0x98C29C), cc = new THREE.Color();
+  let k = 0;
+  for(let tries=0; tries<8000 && k<NT; tries++){
+    const z = ZF + rnd()*(ZN-ZF); let x;
+    if(k < NT*0.55){ const two = z < CZ-20 && rnd()<.3, f = two ? riverX2 : riverX, w = two ? 5.5 : 9.5; x = f(z) + (rnd()<.5?-1:1)*(w + rnd()*3.5); }
+    else { const r = ROADX[Math.floor(rnd()*ROADX.length)]; x = r + (rnd()<.5?-1:1)*2.1; }
+    if(Math.abs(z-CZ) < 6 || nearRiver(x,z,0.5)) continue;
+    DUMMY.position.set(x,0,z); DUMMY.scale.setScalar(0.7 + rnd()*0.8); DUMMY.updateMatrix(); im.setMatrixAt(k, DUMMY.matrix); tim.setMatrixAt(k, DUMMY.matrix);
+    im.setColorAt(k, cc.copy(gA).lerp(gB, rnd())); k++;
+  }
+  im.count = tim.count = k; DUMMY.scale.set(1,1,1); solo.add(im, tim); }
+// 遠山：層疊的低多邊形山丘，靠霧氣淡出
+{ const mat = soloMat(new THREE.MeshLambertMaterial({color:0xCFDBD2, flatShading:true}));
+  const mat2 = soloMat(new THREE.MeshLambertMaterial({color:0xDFE6E1, flatShading:true}));
+  for(let i=0;i<16;i++){ const back = i%2, m = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), back ? mat2 : mat);
+    m.scale.set(40 + rnd()*60, 14 + rnd()*26, 22 + rnd()*20);
+    m.position.set(XL - 40 + i*(XR-XL+80)/15 + (rnd()-.5)*20, -4, ZF - 40 - back*45 - rnd()*25);
+    m.rotation.y = rnd()*Math.PI; solo.add(m); } }
+// 地標塔：八節向外微開的塔身與塔尖
+{ const mat = soloMat(new THREE.MeshLambertMaterial({color:0xD6E4E2})), dark = soloMat(new THREE.MeshLambertMaterial({color:0xB3C8C6}));
+  const T = new THREE.Group(), q = (rt,rb,h,y,m) => { const s = new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,4), m); s.rotation.y = Math.PI/4; s.position.y = y; T.add(s); };
+  q(4.2,4.8,7,3.5,mat);
+  for(let i=0;i<8;i++){ q(3.3,2.6,3.6,7+1.8+i*3.6,mat); q(2.68,2.68,0.25,7+i*3.6+0.12,dark); }
+  q(1.4,2.2,3.4,7+8*3.6+1.7,mat);
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.35,8,6), dark); spire.position.y = 7+8*3.6+3.4+4; T.add(spire);
+  T.position.set(SP[SI[Math.min(6,NSI-1)]].x + 6, 0, CZ - 52); solo.add(T); }
+// 雲：幾團扁平的白雲慢慢飄
+const clouds = [];
+{ const mat = soloMat(new THREE.MeshLambertMaterial({color:0xffffff, emissive:0xffffff, emissiveIntensity:0.35, flatShading:true}));
+  for(let i=0;i<14;i++){ const c = new THREE.Group(), n = 3 + Math.floor(rnd()*3);
+    for(let j=0;j<n;j++){ const s = new THREE.Mesh(new THREE.IcosahedronGeometry(1,1), mat); s.scale.set(5+rnd()*5, 2+rnd()*1.6, 4+rnd()*4); s.position.set(j*5 - n*2.5 + rnd()*2, rnd()*1.5, (rnd()-.5)*4); c.add(s); }
+    c.position.set(XL + rnd()*(XR-XL), 34 + rnd()*22, CZ - 40 - rnd()*130); c.userData.v = 0.6 + rnd()*0.9; solo.add(c); clouds.push(c); } }
+// 車流：小車沿著大街來回
+const NCAR = 70, carIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.7,0.45,1.3), soloMat(new THREE.MeshLambertMaterial({color:0xffffff})), NCAR);
+const carCols = [0xFFFFFF,0xE9ECEF,0x9AA3AD,0xE6B800,0xD9541E,0x0B6BBF].map(c=>new THREE.Color(c));
+const carsBg = Array.from({length:NCAR}, (_,i)=>{ const alongX = i%4===0; carIM.setColorAt(i, carCols[i%carCols.length]);
+  return {alongX, lane: alongX ? ROADZ[i%ROADZ.length] : ROADX[i%ROADX.length], s: rnd(), v: (0.012 + rnd()*0.02)*(rnd()<.5?1:-1)}; });
+carIM.frustumCulled = false; solo.add(carIM);
+function drawCity(dt){
+  if(!solo.visible) return;
+  clouds.forEach(c=>{ c.position.x += c.userData.v*dt; if(c.position.x > XR+30) c.position.x = XL-30; });
+  carsBg.forEach((c,i)=>{ c.s = ((c.s + c.v*dt) % 1 + 1) % 1; const side = c.v>0 ? 0.6 : -0.6;
+    if(c.alongX){ DUMMY.position.set(XL + c.s*(XR-XL), 0.25, c.lane + side); DUMMY.rotation.y = Math.PI/2; }
+    else { DUMMY.position.set(c.lane + side, 0.25, ZF + c.s*(ZN-ZF)); DUMMY.rotation.y = 0; }
+    DUMMY.updateMatrix(); carIM.setMatrixAt(i, DUMMY.matrix); });
+  DUMMY.rotation.set(0,0,0); carIM.instanceMatrix.needsUpdate = true;
+}
+
+/* ---------- 動畫：目前站的波紋、沿線流動的人潮光點 ---------- */
+const ripG = new THREE.RingGeometry(1.05, 1.3, 56); ripG.rotateX(-Math.PI/2);
+const rips = [0,1,2].map(()=>{ const m = new THREE.Mesh(ripG, new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, depthWrite:false, side:THREE.DoubleSide})); m.renderOrder = 2; scene.add(m); return m; });
+function drawRipple(t){
+  const c = CH[ch], show = !!c.st && !mv.on && rv < 0.5;
+  rips.forEach((m,i)=>{ m.visible = show; if(!show) return;
+    const p = (t*0.45 + i/3) % 1, s = stMk[ch].position;
+    m.position.set(s.x, s.y - 0.24, s.z); m.scale.setScalar(1 + p*3.4);
+    m.material.opacity = Math.pow(1-p, 1.6)*0.6; m.material.color.set(lcOf(c)); });
+}
+const NF = 110;
+const flowIM = new THREE.InstancedMesh(new THREE.SphereGeometry(0.13, 8, 6), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true}), NF);
+flowIM.frustumCulled = false; flowIM.renderOrder = 3; scene.add(flowIM);
+const flows = Array.from({length:NF}, ()=>({s:Math.random()*tour.L, v:(0.5+Math.random())*(Math.random()<.5?1:-1), o:(Math.random()-.5)*0.42}));
+function drawFlow(dt){
+  for(let i=0;i<NF;i++){ const f = flows[i];
+    f.s = ((f.s + f.v*dt*3.2) % tour.L + tour.L) % tour.L;
+    arcPoint(tour.mp, tour.cum, tour.L, f.s, tmpA, null);
+    DUMMY.position.set(tmpA.x, tmpA.y + 0.47, tmpA.z + f.o); DUMMY.updateMatrix(); flowIM.setMatrixAt(i, DUMMY.matrix); }
+  flowIM.instanceMatrix.needsUpdate = true; flowIM.material.opacity = 0.95*(1-rv);
+  flowIM.visible = rv < 0.98;
+}
+
+let lastM = -1;
+function setMorph(e){
+  if(Math.abs(e-lastM)<1e-4) return; lastM = e;
+  tour.mp.forEach((v,k)=>v.lerpVectors(tour.sp[k], tour.pts[k], e));
+  buildTubes();
+  SI.forEach(ci=>stMk[ci].position.copy(tour.mp[tour.pi[ci]]));
+}
+
+// 主角列車：三節車廂，各自貼著軌道
+const hero = new THREE.Group(); scene.add(hero);
+const cars = [];
+const carBody = new THREE.BoxGeometry(0.66,0.6,1.5), carWin = new THREE.BoxGeometry(0.68,0.2,1.24), carStripe = new THREE.BoxGeometry(0.68,0.1,1.52);
+const winMat = new THREE.MeshLambertMaterial({color:0x22272D}), stripeMat = new THREE.MeshLambertMaterial({color:0xD90F33});
+for(let i=0;i<3;i++){
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(carBody, new THREE.MeshLambertMaterial({color:0xF7F7F4})));
+  const w = new THREE.Mesh(carWin, winMat); w.position.y = 0.1; g.add(w);
+  const s = new THREE.Mesh(carStripe, stripeMat); s.position.y = -0.14; g.add(s);
+  if(i===0){ const f=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.3,0.05), new THREE.MeshBasicMaterial({color:0x1A1D21})); f.position.set(0,0.02,0.77); g.add(f); }
+  hero.add(g); cars.push(g);
+}
+const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+let heroS = 0, heroDir = 1;
+function placeHero(s){
+  for(let i=0;i<3;i++){
+    const si = s - heroDir*i*1.6;
+    const lo = arcPoint(tour.mp,tour.cum,tour.L,si,tmpA,null);
+    arcPoint(tour.mp,tour.cum,tour.L,si+heroDir*0.3,tmpB,null);
+    cars[i].position.set(tmpA.x, tmpA.y+0.62, tmpA.z);
+    cars[i].lookAt(tmpB.x, tmpB.y+0.62, tmpB.z);
+    if(i===0) stripeMat.color.set(lcOf(CH[tour.seg[lo]]));
+  }
+}
+
+/* ---------- 柱子（只在結論的路網上） ---------- */
+const HST = {}; HR.stations.forEach((n,i)=>{ const k=clean(n); (HST[k]=HST[k]||[]).push(i); });
+function stVal(d,h,name,kind){ const D=HR.days[d]; if(!D||!HST[name]) return 0; const j=HIX[h]; return HST[name].reduce((a,i)=>a+D[kind][i][j],0); }
+function setPillars(p){
+  stList.forEach(s=>{
+    s.th = stVal(p.d,p.h,s.name,"act")*H_SCALE;
+    s.tr = (p.ring==="pred" ? stVal(p.d,p.h,s.name,"pred") : stVal(p.ring,p.h,s.name,"act"))*H_SCALE;
+  });
+}
+// rv：0＝一條直線，1＝真實路網
+let rv = 0;
+function updatePillars(k){
+  stList.forEach((s,i)=>{
+    s.v += (rv-s.v)*k;
+    s.h += (s.th*rv-s.h)*k; s.r += (s.tr*rv-s.r)*k;
+    const vis = s.v > 0.02, w = vis ? Math.min(1,s.v) : 0.0001;
+    DUMMY.position.set(s.x,0,s.z); DUMMY.scale.set(w, vis?Math.max(0.01,s.h):0.0001, w); DUMMY.updateMatrix(); pillarIM.setMatrixAt(i,DUMMY.matrix);
+    DUMMY.position.set(s.x,Math.max(0.2,s.r),s.z); DUMMY.scale.setScalar(w); DUMMY.updateMatrix(); ringIM.setMatrixAt(i,DUMMY.matrix);
+    DUMMY.position.set(s.x,0.09,s.z); DUMMY.scale.setScalar(w); DUMMY.updateMatrix(); dotIM.setMatrixAt(i,DUMMY.matrix);
+  });
+  DUMMY.scale.set(1,1,1);
+  pillarIM.instanceMatrix.needsUpdate = ringIM.instanceMatrix.needsUpdate = dotIM.instanceMatrix.needsUpdate = true;
+}
+function updateReveal(dt){
+  const target = ch === CH.length-1 ? 1 : 0;
+  rv = REDUCED ? target : (target > rv ? Math.min(target, rv + dt/2.2) : Math.max(target, rv - dt/1.0));
+  const e = rv<.5 ? 2*rv*rv : 1-2*(1-rv)*(1-rv);
+  net.visible = rv > 0.001; net.scale.y = Math.max(0.001, e);
+  netMats.forEach(m=>m.opacity = e);
+  solo.visible = e < 0.999; soloMats.forEach(m=>m.opacity = 1-e);
+  segMats.forEach(m=>m.opacity = 1-0.7*e);
+  setMorph(e);
+}
+
+/* ---------- 卡片 ---------- */
+const scr = (title, sub, inner, foot) => `<div class="scr"><div class="bar0"><b>${title}</b>${sub?`<small>${sub}</small>`:""}</div><div class="body">${inner}</div><div class="foot">${foot||NOTE}</div></div>`;
+const bars = (rows, max, unit, me) => `<div class="bars">${rows.map(([l,v],i)=>`<div class="brow${me&&me(i)?" me":""}"><span>${l}</span><div style="width:${v/max*100}%;animation-delay:${.15+i*.06}s"></div><em>${v}${unit}</em></div>`).join("")}</div>`;
+function lineChart(series){
+  const W=380,H=180,l=34,r=8,t=10,b=22, n=ORDER.length;
+  const mx = Math.max(...series.flatMap(s=>ORDER.map(i=>s.v[i])))*1.08;
+  const X = i => l + i*(W-l-r)/(n-1), Y = v => t + (1-v/mx)*(H-t-b);
+  let g = "";
+  [0,0.5,1].forEach(f=>{ const v=mx*f/1.08; g+=`<line x1="${l}" x2="${W-r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#1A1D211a"/><text x="${l-4}" y="${Y(v)+3}" text-anchor="end">${Math.round(v/10000)}萬</text>`; });
+  ["05","08","12","17","21","00"].forEach(lb=>{ const h=+lb, i=ORDER.findIndex(o=>HOURS[o]===h); g+=`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${lb}</text>`; });
+  series.forEach(s=>{ g+=`<polyline ${s.dash?"":`class="draw" pathLength="1000"`} fill="none" stroke="${s.c}" stroke-width="${s.w||2}" ${s.dash?`stroke-dasharray="${s.dash}"`:""} points="${ORDER.map((o,i)=>X(i).toFixed(1)+","+Y(s.v[o]).toFixed(1)).join(" ")}"/>`; });
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="每小時全網進站人數">${g}</svg></div><div class="lg">${series.map(s=>`<span><i style="background:${s.c}"></i>${s.n}</span>`).join("")}</div>`;
+}
+const CARDS = {
+  timeline: () => scr("訓練與測試期間","每格 = 1 個月", `<div class="tl">${Array.from({length:46},(_,i)=>`<b class="${i<36?"tr":"te"}"></b>`).join("")}</div><div class="tlx"><span style="grid-column:1/span 10">2023</span><span style="grid-column:13/span 10">2024</span><span style="grid-column:25/span 10">2025</span><span style="grid-column:37/span 10">2026</span></div>
+     <div class="lg" style="margin-top:10px"><span><i style="background:#1A1D21;height:8px"></i>訓練期：2023–2025</span><span><i style="background:var(--lc);height:8px"></i>測試期：2026/1–10，每日預測隔日</span></div>
+     <div class="src" style="margin-top:12px"><div><b>50</b><span>項特徵：歷史進站量、星期、節日、雨量預報、颱風公告、場館活動</span></div><div><b>120</b><span>個車站 × 每日 21 個營運小時</span></div></div>`, "測試期資料完全未參與訓練"),
+  baseline: () => scr("站 × 小時 WAPE","測試期 2026/1–10", bars([["過去 4 週中位數",11.4],["切換基準",9.2],["模型",6.2]],12,"%",i=>i===2)+
+     `<p style="margin:12px 0 0;font-size:.9em;color:var(--muted)">WAPE = Σ|預測 − 實際| ÷ Σ實際，加總範圍為所有車站與小時。</p>`),
+  models: () => scr("模型比較","測試期 2026/7–10", `<table class="t"><tr><th>方法</th><th class="n">站 × 小時</th><th class="n">全網 × 日</th></tr>
+     ${[["XGBoost",6.69,2.83],["LightGBM",6.84,3.08],["CatBoost",7.13,3.01],["LSTM",8.48,3.92],["ARX（全網自我迴歸）","–",4.45],["基準：過去 4 週中位數",11.87,6.63]].map((r,i)=>`<tr class="${i===0?"me":""}"><td>${r[0]}</td><td class="n">${r[1]}${r[1]==="–"?"":"%"}</td><td class="n">${r[2]}%</td></tr>`).join("")}</table>
+     <p style="margin:10px 0 0;font-size:.9em;color:var(--muted)">此輪比較以 2024 年起的資料訓練；最終模型改以 2023–2025 年資料訓練。</p>`, "數值為 WAPE，越低越好"),
+  importance: () => scr("特徵重要度（gain）","前 10 項合計 98%", bars([["切換基準",75.8],["颱風停班（台北市）",5.5],["颱風停班",5.3],["過去 4 週中位數",4.1],["過去 4 週平均",3.9],["除夕",1.2],["勞動節",0.8],["春節",0.7],["補班日",0.3],["連假",0.3]],76,"%",i=>i===0), "50 項特徵合計為 100%"),
+  typhoon: () => { const A=DAY["2026-10-23"], B=DAY["2026-10-16"];
+     return scr("2026/10/23 薔琵颱風停班日","全網逐時進站人數", lineChart([{n:"前一週同日",c:"#9AA3AD",v:B.h_act,dash:"4 3"},{n:"實際",c:"#1A1D21",v:A.h_act,w:2.5},{n:"前一晚預測",c:"#D90F33",v:A.h_pred}])+
+     `<div class="kpis" style="margin:12px 0 0"><div><strong>${wan(A.act)}</strong>實際進站</div><div><strong>${wan(A.pred)}</strong>前一晚預測</div><div><strong>${wan(B.act)}</strong>前一週同日</div></div>`, "雨量預報 "+A.rain+" mm"); },
+  gnn: () => scr("前一晚預測：GNN 與 XGBoost","測試期 2026/1–10，站 × 小時 WAPE", `<table class="t"><tr><th>模型</th><th class="n">整體</th><th class="n">一般日</th><th class="n">假日</th></tr>
+     ${[["XGBoost（本研究）",6.23,5.74,12.00],["GNN：不連邊（對照）",6.90,6.37,14.20],["GNN：＋軌道相鄰",6.89,6.31,14.80],["GNN：＋步行 1 公里內",6.87,6.30,14.57],["GNN：＋運量相關站",7.04,6.46,14.84]].map((r,i)=>`<tr class="${i===0?"me":""}"><td>${r[0]}</td>${r.slice(1).map(v=>`<td class="n">${v.toFixed(2)}%</td>`).join("")}</tr>`).join("")}</table>
+     <p style="margin:10px 0 0;font-size:.9em;color:var(--muted)">GNN 為 3 個隨機種子的平均，種子間差距約 ±0.1–0.25 個百分點。</p>`, "數值越低越好；颱風停班日僅 4 天，未列入比較")
+     + `<div style="height:10px"></div>` +
+     scr("即時更新：以當天實際進站量修正","每整點更新未來 1–3 小時，站 × 小時 WAPE", `<table class="t"><tr><th>做法</th><th class="n">整體</th><th class="n">下 1 小時</th><th class="n">假日</th></tr>
+     ${[["不更新（前一晚預測）",6.25,5.89,11.60],["簡單比例修正",6.10,5.68,10.97],["GRU（僅本站）",5.51,4.89,9.48],["GRU ＋ GNN（含鄰站）",5.44,4.81,9.34],["XGBoost（僅本站）",5.42,4.78,9.25],["XGBoost（含鄰站）",5.40,4.76,9.20]].map((r,i)=>`<tr class="${i===5?"me":""}"><td>${r[0]}</td>${r.slice(1).map(v=>`<td class="n">${v.toFixed(2)}%</td>`).join("")}</tr>`).join("")}</table>
+     <p style="margin:10px 0 0;font-size:.9em;color:var(--muted)">修正模型以 2024/7–2025/10 的前一晚預測殘差訓練（皆為樣本外預測）。GRU 為 3 個種子平均，差距約 ±0.03。</p>`, "評估範圍：6–20 時發布、未來 1–3 小時"),
+  modelsImp: () => CARDS.models() + `<div style="height:10px"></div>` + CARDS.importance(),
+  accuracy: () => CARDS.daytype() + `<div style="height:10px"></div>` + CARDS.folds(),
+  limits: () => scr("限制與目前處理方式","", `<table class="t"><tr><th>情境</th><th>影響</th><th>目前處理</th></tr>
+     <tr><td>颱風停班</td><td>誤差 43%</td><td>雨量預報決定剩幾成</td></tr>
+     <tr><td>新車站</td><td>第一週高估約 20 倍</td><td>沒有歷史就用簡單基準</td></tr>
+     <tr><td>大型活動</td><td>不知道規模</td><td>只用有沒有活動、幾場</td></tr></table>
+     <p style="margin:10px 0 0;font-size:.9em;color:var(--muted)">新車站改用簡單基準後，2026/7–10 的 WAPE 降低 0.6 個百分點。</p>`, "未來工作尚未實作"),
+  daytype: () => scr("分日型 WAPE","測試期 2026/1–10，站 × 小時", `<table class="t"><tr><th>日型</th><th class="n">天數</th><th class="n">基準</th><th class="n">模型</th></tr>
+     ${[["一般日",277,7.8,5.7],["假日",21,56.4,12.0],["颱風隔天",2,9.8,8.1],["颱風停班",4,348.6,43.0]].map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="n">${r[2]}%</td><td class="n"><b>${r[3].toFixed(1)}%</b></td></tr>`).join("")}</table>
+     <p style="margin:10px 0 0;font-size:.9em;color:var(--muted)">基準＝過去 4 週同時段中位數。颱風停班日運量僅平日 1–3 成，基準因此大幅高估。</p>`),
+  folds: () => scr("滾動回測（walk-forward）","站 × 小時 WAPE", `<table class="t"><tr><th>期間</th><th class="n">4 週中位數</th><th class="n">切換基準</th><th class="n">模型</th></tr>
+     ${[["2024 下半年",9.68,8.34,6.12],["2025 上半年",11.21,9.09,6.63],["2025 下半年",8.45,7.44,5.91],["2026 年 1–10 月",11.36,9.21,6.20]].map((r,i)=>`<tr class="${i===3?"me":""}"><td>${r[0]}</td><td class="n">${r[1]}%</td><td class="n">${r[2]}%</td><td class="n"><b>${r[3].toFixed(2)}%</b></td></tr>`).join("")}</table>`, "各期間皆僅以該期之前的資料訓練"),
+  links: () => scr("示範與原始碼","", `<div class="links"><a href="./">互動網站 <small>任選日期，比較預測與實際</small></a><a href="3d.html">3D 回放 <small>全日列車與各站運量</small></a><a href="https://github.com/eric6990kgy/mrt-pulse">GitHub <small>資料處理、模型與網站程式碼</small></a></div>`, "報告中的數值皆可由程式碼重現")
+};
+
+
+/* ---------- 版面 ---------- */
+const rail=$("rail"), pb=$("pbody"), scrBox=$("screen"), hdr=document.querySelector("header"), panel=$("panel");
+rail.innerHTML = CH.map((c,i)=>(i?`<span class="seg" style="--lc:${lcOf(c)}"></span>`:"")+`<button data-i="${i}" style="--lc:${lcOf(c)};--lt:${ltOf(c)}"><span class="chip">${pad2(i)}</span><span class="nm">${c.nav}</span></button>`).join("");
+const railBtns = [...rail.querySelectorAll("button")], railSegs = [...rail.querySelectorAll(".seg")];
+const lay = () => document.documentElement.style.setProperty("--hh", Math.round(hdr.getBoundingClientRect().bottom)+"px");
+const wide = matchMedia("(min-width:1100px)");
+let ch = 0;
+function setColor(el,c){ el.style.setProperty("--lc", lcOf(c)); el.style.setProperty("--lt", ltOf(c)); }
+function renderPanel(){
+  const c = CH[ch];
+  setColor(panel,c); setColor(scrBox,c);
+  const nx = CH[Math.min(ch+1,CH.length-1)]; setColor($("next"),nx);
+  let h = `<div class="stop-head"><span class="badge"><small>STOP</small><b>${pad2(ch)}</b></span><span class="kicker">${c.k}</span></div><h1>${c.h}</h1>`;
+  if(c.body) h += c.body;
+  if(c.kpis) h += `<div class="kpis">${c.kpis.map(([v,t])=>`<div><strong>${v}</strong>${t}</div>`).join("")}</div>`;
+  if(c.steps) h += `<dl class="steps">${c.steps.map(([a,b],i)=>`<dt class="${i===c.steps.length-1?"h":""}">${a}</dt><dd>${b}</dd>`).join("")}</dl>`;
+  const card = c.card ? CARDS[c.card]() : "";
+  if(card && !wide.matches) h += card;
+  if(c.hint) h += `<div class="hint">${c.hint}</div>`;
+  pb.classList.remove("in"); void pb.offsetWidth; pb.innerHTML = h; pb.scrollTop = 0; if(!REDUCED) pb.classList.add("in");
+  scrBox.classList.remove("in"); void scrBox.offsetWidth; scrBox.innerHTML = wide.matches ? card : ""; if(!REDUCED) scrBox.classList.add("in");
+  if(!REDUCED) document.querySelectorAll("#pbody .kpis strong, #screen .kpis strong").forEach(countUp);
+  railBtns.forEach((b,i)=>{ b.setAttribute("aria-current", String(i===ch)); b.classList.toggle("done", i<ch); });
+  railSegs.forEach((s,i)=>s.classList.toggle("done", i<ch));
+  railBtns[ch].scrollIntoView({block:"nearest",inline:"center",behavior:REDUCED?"auto":"smooth"});
+  $("prev").disabled = ch===0; $("next").disabled = ch===CH.length-1;
+  $("next").textContent = ch===CH.length-2 ? "結論 ▶" : "下一站 →";
+  $("legend").hidden = !c.lg; if(c.lg) $("lgText").textContent = c.lg;
+  lay();
+}
+wide.addEventListener("change", renderPanel);
+// 數字由 0 跑到目標值（保留原本的小數位數與單位）
+function countUp(el){
+  const txt = el.textContent, m = txt.match(/^([^\d]*)([\d.]+)(.*)$/); if(!m) return;
+  const to = parseFloat(m[2]), dec = (m[2].split(".")[1]||"").length, t0c = performance.now(), dur = 1100;
+  const step = now => { const k = Math.min(1,(now-t0c)/dur), e = 1-Math.pow(1-k,3);
+    el.textContent = m[1] + (to*e).toFixed(dec) + m[3]; if(k<1) requestAnimationFrame(step); else el.textContent = txt; };
+  el.textContent = m[1] + (0).toFixed(dec) + m[3]; setTimeout(()=>requestAnimationFrame(step), 300);
+}
+
+/* 報告計時：第一次換站自動開始，按一下歸零 */
+const mmss = s => Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");
+let t0 = null;
+const tBtn = $("timer");
+function tick(){
+  $("plan").textContent = `本站建議 ${mmss(PLAN[ch][0])}–${mmss(PLAN[ch][1])}`;
+  if(t0===null){ tBtn.textContent = "⏱ 開始計時"; tBtn.className = ""; return; }
+  const s = (performance.now()-t0)/1000;
+  tBtn.textContent = "⏱ " + mmss(s) + (s>=720 ? " · 問答" : "");
+  tBtn.className = s > PLAN[ch][1] + 15 && ch < CH.length-1 ? "over" : "ok";
+}
+tBtn.onclick = () => { t0 = t0===null ? performance.now() : null; tick(); };
+setInterval(tick, 500);
+
+/* ---------- 換站：列車開過去，鏡頭跟著 ---------- */
+const mv = {from:0,to:0,t0:0,dur:1,on:false};
+const look = new THREE.Vector3(), camGoal = new THREE.Vector3(), lookGoal = new THREE.Vector3();
+let flying = true;
+const ease = k => k<.5 ? 4*k*k*k : 1-Math.pow(-2*k+2,3)/2;
+function shotOffset(c){
+  if(!c.shot) return null;
+  const [d,az,el] = c.shot, a=az*Math.PI/180, e=el*Math.PI/180;
+  return new THREE.Vector3(Math.sin(a)*Math.cos(e)*d, Math.sin(e)*d, Math.cos(a)*Math.cos(e)*d);
+}
+function overview(){ const asp=camera.aspect||1.6, d=SPAN*(asp<1?1.6:1.05); return [new THREE.Vector3(CX+d*0.1,d*0.75,CZ+d*0.7), new THREE.Vector3(CX,0,CZ)]; }
+function go(i){
+  i = Math.max(0, Math.min(CH.length-1, i)); if(i===ch) return;
+  const from = heroS, to = tour.at[i];
+  heroDir = to>=from ? 1 : -1;
+  const hopsN = Math.abs(SI.indexOf(CH[i].st ? i : SI[NSI-1]) - SI.indexOf(CH[ch].st ? ch : SI[NSI-1]));
+  mv.from = from; mv.to = to; mv.t0 = performance.now(); mv.dur = REDUCED ? 1 : Math.min(4200, 1000 + 900*hopsN); mv.on = Math.abs(to-from)>0.01;
+  ch = i; flying = true; controls.enabled = false;
+  if(t0===null && i>0) t0 = performance.now();
+  setPillars(CH[ch].pil); renderPanel();
+}
+$("prev").onclick = () => go(ch-1);
+$("next").onclick = () => go(ch+1);
+rail.addEventListener("click", e=>{ const b=e.target.closest("button"); if(b) go(+b.dataset.i); });
+addEventListener("keydown", e=>{
+  if(e.target.closest && e.target.closest("input,textarea")) return;
+  if(e.key==="ArrowRight"||e.key===" "||e.key==="PageDown"){ e.preventDefault(); go(ch+1); }
+  if(e.key==="ArrowLeft"||e.key==="PageUp"){ e.preventDefault(); go(ch-1); }
+});
+
+/* ---------- 站名標籤 ---------- */
+const labLayer = $("labels");
+const tags = SI.map(ci=>{ const c=CH[ci], el=document.createElement("div"); el.className="tag"; setColor(el,c); el.innerHTML=`<em>${pad2(ci)}</em>${c.nav}`; labLayer.appendChild(el); return {el, s:stIndex[c.st], i:ci}; });
+const trainTag = document.createElement("div"); trainTag.className = "tag train"; labLayer.appendChild(trainTag);
+let VW=1, VH=1;
+function project(x,y,z){ P.set(x,y,z).project(camera); return P.z<1 && Math.abs(P.x)<1.15 && Math.abs(P.y)<1.15 ? [Math.round((P.x+1)/2*VW), Math.round((1-P.y)/2*VH)] : null; }
+function drawTags(){
+  for(const t of tags){
+    const m = stMk[t.i].position;
+    const p = project(m.x, m.y + 1.6 + rv*Math.max(0, Math.max(t.s.h, t.s.r) - m.y), m.z);
+    t.el.style.display = p ? "" : "none"; if(!p) continue;
+    t.el.style.transform = `translate(${p[0]}px,${p[1]}px) translate(-50%,-100%)`;
+    t.el.classList.toggle("on", t.i===ch && !mv.on);
+  }
+  const hp = mv.on ? project(cars[0].position.x, cars[0].position.y+1.2, cars[0].position.z) : null;
+  trainTag.style.display = hp ? "" : "none";
+  if(hp){ trainTag.style.transform = `translate(${hp[0]}px,${hp[1]}px) translate(-50%,-100%)`; trainTag.textContent = `往 ${pad2(ch)} ${CH[ch].nav}`; }
+}
+
+/* ---------- 主迴圈 ---------- */
+let last = 0, fpsT = 0, fpsN = 0;
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt = last ? Math.min(0.1,(now-last)/1000) : 0; last = now;
+  if(dt){ fpsT+=dt; fpsN++; if(fpsT>2){ if(fpsN/fpsT<30 && PR>1){ PR=1; renderer.setPixelRatio(PR); resize(); } fpsT=0; fpsN=0; } }
+  updateReveal(dt);
+  if(mv.on){ const k=Math.min(1,(now-mv.t0)/mv.dur); heroS = mv.from+(mv.to-mv.from)*ease(k); if(k>=1){ heroS=mv.to; mv.on=false; } }
+  placeHero(heroS);
+  if(!REDUCED){ drawFlow(dt); drawRipple(now/1000); drawCity(dt); } else { flowIM.visible = false; rips.forEach(m=>m.visible=false); }
+  if(net.visible) drawBg(REDUCED ? 600 : now/1000*1.2);
+  updatePillars(REDUCED ? 1 : Math.min(1, dt*3.5));
+  // 鏡頭
+  const c = CH[ch], off = shotOffset(c);
+  if(off){
+    if(mv.on) lookGoal.copy(cars[0].position); else lookGoal.copy(stMk[ch].position);
+    // 讓車站落在面板右邊（桌機）或面板上方（手機）
+    const a = c.shot[1]*Math.PI/180, d = c.shot[0];
+    if(VW > 600){ const sh = c.card && wide.matches ? 0.06 : 0.2; lookGoal.add(tmpB.set(-Math.cos(a)*d*sh, 0, Math.sin(a)*d*sh)); }
+    else lookGoal.add(tmpB.set(Math.sin(a)*d*0.22, 0, Math.cos(a)*d*0.22));
+    camGoal.copy(lookGoal).add(off);
+  } else { const [cp,lp] = overview(); camGoal.copy(cp); lookGoal.copy(lp); }
+  if(flying){
+    const kk = REDUCED ? 1 : Math.min(1, dt*2.4);
+    camera.position.lerp(camGoal, kk); look.lerp(lookGoal, Math.min(1,kk*1.4)); camera.lookAt(look);
+    if(!mv.on && camera.position.distanceTo(camGoal)<0.25 && look.distanceTo(lookGoal)<0.15){ flying=false; controls.target.copy(look); controls.enabled=true; }
+  } else controls.update();
+  drawTags();
+  renderer.render(scene, camera);
+}
+function resize(){
+  VW = cv.clientWidth; VH = cv.clientHeight;
+  renderer.setSize(VW, VH, false); camera.aspect = VW/VH; camera.updateProjectionMatrix(); lay();
+}
+new ResizeObserver(resize).observe(cv);
+
+// 開始：從高處看整條直線，再飛到第一站
+resize();
+setMorph(0);
+setPillars(CH[0].pil);
+look.set(CX,SY,CZ);
+camera.position.set(CX+20, 70, CZ+95); camera.lookAt(look);
+renderPanel();
+$("load").remove();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

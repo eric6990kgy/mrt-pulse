@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>捷運 3D 回放</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+/* 夜景單一深色主題（刻意的） */
+:root{
+  color-scheme:dark;
+  --bg:#0A0E13; --panel:rgba(14,19,25,.9); --hair:#2A323B; --ink:#EEF1F4; --body:#B9C2CC; --muted:#8792A0;
+  --accent:#F2D58A; --chip:#1A2129;
+  --sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans)}
+a{color:var(--accent)}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+#stage{position:relative;height:100vh;height:100svh;min-height:560px;overflow:hidden;background:var(--bg)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lab{position:absolute;left:0;top:0;transform:translate(-50%,-100%);white-space:nowrap;font-size:.74rem;font-weight:700;
+  color:var(--ink);background:rgba(10,14,19,.72);border:1px solid var(--hair);padding:1px 6px;border-radius:6px;line-height:1.5}
+.lab b{font-family:var(--mono);font-weight:600;color:var(--accent);margin-left:4px}
+
+.hud{position:absolute;pointer-events:none;display:flex;gap:12px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.hud > *{pointer-events:auto}
+.top{top:0;left:0;right:0;padding-top:calc(14px + env(safe-area-inset-top,0px));justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.bot{bottom:0;left:0;right:0;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px));flex-direction:column;align-items:stretch}
+.panel{background:var(--panel);border:1px solid var(--hair);border-radius:14px;padding:12px 14px;min-width:0}
+.title .back{font-size:.8rem;text-decoration:none;color:var(--muted)}
+.title .back:hover{color:var(--ink)}
+.title h1{margin:4px 0 2px;font-size:1.35rem;font-weight:900;letter-spacing:.02em;text-wrap:balance}
+.title .sub{font-size:.85rem;color:var(--body)}
+.title .daytag{display:inline-block;margin-top:6px;font-size:.78rem;font-weight:700;color:#1A1D21;background:var(--accent);border-radius:6px;padding:1px 8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}
+.chip{font:inherit;font-size:.8rem;color:var(--ink);background:var(--chip);border:1px solid var(--hair);border-radius:999px;padding:5px 11px;cursor:pointer;min-height:32px}
+.chip:hover{border-color:var(--muted)}
+.chip[aria-pressed="true"]{background:var(--accent);color:#1A1D21;border-color:var(--accent);font-weight:700}
+input[type=date]{font-family:var(--mono);font-size:.8rem;color:var(--ink);background:var(--chip);border:1px solid var(--hair);border-radius:999px;padding:4px 10px;min-height:32px}
+
+.clockp{text-align:right}
+.clock{font-family:var(--mono);font-size:2.6rem;font-weight:600;line-height:1;letter-spacing:.02em}
+.kv{display:grid;grid-template-columns:auto auto;gap:2px 12px;margin-top:8px;font-size:.82rem;color:var(--body);justify-content:end}
+.kv .num{color:var(--ink);text-align:right}
+
+.ctrl{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn{font:inherit;font-weight:700;font-size:.88rem;color:#1A1D21;background:var(--accent);border:0;border-radius:10px;padding:8px 14px;cursor:pointer;min-height:40px}
+.btn.ghost{background:var(--chip);color:var(--ink);border:1px solid var(--hair)}
+.btn.ghost[aria-pressed="true"]{background:#2A3644;border-color:var(--accent);color:var(--accent)}
+#slider{flex:1 1 220px;min-width:140px;accent-color:var(--accent);height:28px}
+.legend{display:flex;align-items:center;gap:8px;font-size:.76rem;color:var(--muted);flex-wrap:wrap}
+.ramp{width:120px;height:8px;border-radius:4px;background:linear-gradient(90deg,#9FB6CC,#F2D58A 50%,#F28B3C 75%,#E5484D)}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
+#follow{position:absolute;left:50%;transform:translateX(-50%);top:calc(50% + 40px);font-size:.85rem;text-align:center;pointer-events:none;max-width:min(92vw,420px)}
+#follow .ln{font-weight:900}
+#loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:.9rem}
+
+.notes{max-width:760px;margin:0 auto;padding-block:48px 64px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));color:var(--body);line-height:1.8}
+.notes h2{color:var(--ink);font-size:1.15rem;margin:0 0 10px}
+.notes ul{padding-left:1.2em;margin:0}
+.notes li{margin:4px 0}
+
+@media (max-width:720px){
+  .title h1{font-size:1.1rem}
+  .title .sub{display:none}
+  .clock{font-size:1.9rem}
+  .kv{font-size:.76rem}
+  .top{gap:8px}
+  .top .panel{padding:10px 12px}
+  .clockp{margin-left:auto}
+  .ramp{width:80px}
+  .lab{font-size:.68rem}
+  .hint{display:none}
+}
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <canvas id="cv" aria-label="台北捷運 3D 路網：柱子是各站這個小時的進站人數，列車沿真實路線行駛"></canvas>
+  <div id="labels"></div>
+  <div id="loading">載入路網中…</div>
+
+  <div class="hud top">
+    <div class="panel title">
+      <a class="back" href="./">← 回到主頁</a>
+      <h1>一天的捷運，3D 回放</h1>
+      <div class="sub">柱子＝各站這個小時進站人數，黃圈＝前一晚的預測</div>
+      <div id="dayTag" class="daytag" hidden></div>
+      <div class="chips" id="dayChips" role="group" aria-label="選一天">
+        <button class="chip" data-d="2026-10-16">一般平日</button>
+        <button class="chip" data-d="2026-10-23">薔琵颱風</button>
+        <button class="chip" data-d="2026-10-10">國慶日</button>
+        <button class="chip" data-d="2026-09-27">週日</button>
+        <input type="date" id="dateIn" min="2026-08-01" max="2026-10-31" aria-label="日期">
+      </div>
+    </div>
+    <div class="panel clockp">
+      <div class="clock num" id="clock">07:30</div>
+      <div class="kv">
+        <span>全網這小時進站</span><span class="num" id="kAct">–</span>
+        <span>前一晚預測</span><span class="num" id="kPred">–</span>
+        <span>正在跑的列車</span><span class="num" id="kTrains">–</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="follow" class="panel" hidden></div>
+
+  <div class="hud bot">
+    <div class="panel">
+      <div class="ctrl">
+        <button class="btn" id="play">❚❚ 暫停</button>
+        <input type="range" id="slider" min="300" max="1559" step="1" value="450" aria-label="時間">
+        <div class="chips" id="speed" role="group" aria-label="速度" style="margin:0">
+          <button class="chip" data-s="1">1 分/秒</button>
+          <button class="chip" data-s="5" aria-pressed="true">5 分/秒</button>
+          <button class="chip" data-s="20">20 分/秒</button>
+        </div>
+        <button class="btn ghost" id="followBtn" aria-pressed="false">🚇 跟著一班車</button>
+      </div>
+      <div class="legend" style="margin-top:8px">
+        <span>車廂燈色＝估計擠不擠：</span><span>空</span><span class="ramp"></span><span>擠</span>
+        <span class="hint" style="margin-left:8px">拖曳旋轉・滾輪／雙指縮放</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="notes">
+  <h2>這張圖哪些是真的、哪些是估的</h2>
+  <ul>
+    <li><b>真的：</b>路線位置、各站每小時進站人數（北捷公開的刷卡資料）、前一晚模型的預測。</li>
+    <li><b>真的：</b>每一段軌道每小時有多少人經過，是把每一組起訖站的人數，沿最短路線（轉乘算 3 站）分配到每一段算出來的。</li>
+    <li><b>估的：</b>列車班距不是實際時刻表，是用尖峰／離峰的大約班距排的（例如板南線尖峰約 3.5 分鐘一班）。</li>
+    <li><b>估的：</b>車廂燈色＝這一段這小時的人數 ÷ 這小時的班次數，再和車廂容量比較，只是大概的擁擠程度。</li>
+  </ul>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(async function(){
+"use strict";
+const $ = id => document.getElementById(id);
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const HOURS = [0,1,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23];
+const HIX = {}; HOURS.forEach((h,i)=>HIX[h]=i);
+const LAT0 = 25.06, LON0 = 121.52, K = 400, CL = Math.cos(LAT0*Math.PI/180);
+const H_SCALE = 16/18000;           // 柱高：1.8 萬人 ≈ 16 單位（固定，不同天可比較）
+const V = 2.3, DWELL = 0.45;        // 平均行駛速度（單位/分鐘，約 38 km/h）、停站分鐘
+const LINE_NAME = {R:"淡水信義線",BL:"板南線",BR:"文湖線",G:"松山新店線",O:"中和新蘆線",Y:"環狀線"};
+const LINE_Y = {R:1.0,BL:1.5,G:2.0,O:2.5,Y:3.4,BR:4.0};
+const CAP = {BR:450, Y:650};        // 其他線以 2000 人計
+const xz = (lon,lat) => [(lon-LON0)*CL*K, -(lat-LAT0)*K];
+const clean = n => n.replace(/^(BL|Y)(?=板橋)/,"").replace(/^大橋頭站$/,"大橋頭");
+
+const get = f => fetch("data/"+f,{cache:"no-cache"}).then(r=>{ if(!r.ok) throw new Error(f); return r.json(); });
+let LINES, STA, EDG, DAYS;
+try{
+  [LINES, STA, EDG, DAYS] = await Promise.all([get("lines.json"),get("stations.json"),get("flow_edges.json"),get("days.json")]);
+}catch(e){ $("loading").textContent = "資料載入失敗"; return; }
+const DAYMAP = {}; DAYS.forEach(d=>DAYMAP[d.d]=d);
+const E = EDG.segs.length;
+
+/* ---------- three.js 場景 ---------- */
+const cv = $("cv");
+const renderer = new THREE.WebGLRenderer({canvas:cv, antialias:true});
+let PR = Math.min(devicePixelRatio, 1.5);
+renderer.setPixelRatio(PR);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0A0E13);
+scene.fog = new THREE.Fog(0x0A0E13, 120, 330);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.5, 900);
+camera.position.set(10, 95, 120);
+const controls = new THREE.OrbitControls(camera, cv);
+controls.target.set(2, 0, -2);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI*0.47; controls.minDistance = 12; controls.maxDistance = 260;
+controls.autoRotate = !REDUCED; controls.autoRotateSpeed = 0.35;
+
+scene.add(new THREE.HemisphereLight(0xBFD4FF, 0x1A1410, 0.75));
+const sun = new THREE.DirectionalLight(0xFFFFFF, 0.65); sun.position.set(-60,120,80); scene.add(sun);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(700,700), new THREE.MeshStandardMaterial({color:0x10161D, roughness:1}));
+ground.rotation.x = -Math.PI/2; scene.add(ground);
+const grid = new THREE.GridHelper(400, 80, 0x1C2630, 0x151C24); grid.position.y = 0.02; scene.add(grid);
+
+/* 車站：位置與柱子 */
+const stIndex = {};                 // 站名 → {x,z,col,lines}
+STA.forEach(s=>{
+  const n = clean(s.name), [x,z] = xz(s.lon,s.lat);
+  if(!stIndex[n]) stIndex[n] = {name:n,x,z,colors:new Set()};
+  s.lines.forEach(c=>stIndex[n].colors.add(c));
+});
+const stList = Object.values(stIndex);
+// 依路網範圍置中、決定鏡頭距離
+const bx = stList.map(s=>s.x), bz = stList.map(s=>s.z);
+const CX = (Math.min(...bx)+Math.max(...bx))/2, CZ = (Math.min(...bz)+Math.max(...bz))/2;
+const SPAN = Math.max(Math.max(...bx)-Math.min(...bx), Math.max(...bz)-Math.min(...bz));
+controls.target.set(CX, 0, CZ);
+function homeCamera(){
+  const asp = camera.aspect || 1.6;
+  const dist = SPAN * (asp < 1 ? 1.55/asp*0.75 : 1.05);
+  camera.position.set(CX + dist*0.12, dist*0.72, CZ + dist*0.78);
+  controls.target.set(CX, 0, CZ);
+}
+// 全部用 InstancedMesh：每一種物件只要一次繪製
+const DUMMY = new THREE.Object3D();
+const pillarGeo = new THREE.CylinderGeometry(0.55,0.55,1,12); pillarGeo.translate(0,0.5,0);
+const ringGeo = new THREE.TorusGeometry(0.95,0.09,5,20); ringGeo.rotateX(Math.PI/2);
+const baseGeo = new THREE.CylinderGeometry(0.9,0.9,0.25,12);
+const NS = stList.length;
+const pillarIM = new THREE.InstancedMesh(pillarGeo, new THREE.MeshLambertMaterial({color:0xffffff, emissive:0x222831}), NS);
+const ringIM = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({color:0xF2D58A}), NS);
+const baseIM = new THREE.InstancedMesh(baseGeo, new THREE.MeshLambertMaterial({color:0x2A333D}), NS);
+[pillarIM, ringIM].forEach(m=>m.instanceMatrix.setUsage(THREE.DynamicDrawUsage));
+stList.forEach((s,i)=>{
+  const cols = [...s.colors];
+  const col = cols.length>1 ? new THREE.Color(0xF4F6F8) : new THREE.Color(cols[0]).lerp(new THREE.Color(0xFFFFFF),0.35);
+  pillarIM.setColorAt(i, col);
+  DUMMY.position.set(s.x,0.12,s.z); DUMMY.scale.set(1,1,1); DUMMY.updateMatrix(); baseIM.setMatrixAt(i, DUMMY.matrix);
+});
+scene.add(pillarIM, ringIM, baseIM);
+function updateStations(heights){   // heights[i] = [實際, 預測]
+  DUMMY.rotation.set(0,0,0);
+  stList.forEach((s,i)=>{
+    const [ha,hp] = heights[i];
+    DUMMY.position.set(s.x,0,s.z); DUMMY.scale.set(1,Math.max(0.01,ha),1); DUMMY.updateMatrix(); pillarIM.setMatrixAt(i, DUMMY.matrix);
+    DUMMY.position.set(s.x,Math.max(0.15,hp),s.z); DUMMY.scale.set(1,1,1); DUMMY.updateMatrix(); ringIM.setMatrixAt(i, DUMMY.matrix);
+  });
+  pillarIM.instanceMatrix.needsUpdate = true; ringIM.instanceMatrix.needsUpdate = true;
+}
+const supportPos = [];   // 高架支柱 [x,z,高度]
+function nearestSt(x,z){ let best=null,bd=1e9; for(const s of stList){ const d=(s.x-x)**2+(s.z-z)**2; if(d<bd){bd=d;best=s;} } return best; }
+const flowXZ = EDG.xy.map(([lon,lat])=>xz(lon,lat));
+function nearestFlow(x,z){ let bi=0,bd=1e9; flowXZ.forEach(([fx,fz],i)=>{ const d=(fx-x)**2+(fz-z)**2; if(d<bd){bd=d;bi=i;} }); return bi; }
+const edgeShare = new Array(E).fill(0);
+
+/* 路線：平滑軌道＋時刻表 */
+const routes = [];
+const branchCount = {}; LINES.forEach(l=>branchCount[l.line]=(branchCount[l.line]||0)+1);
+LINES.forEach((l,li)=>{
+  const y = LINE_Y[l.line] ?? 1.5;
+  const key = l.line;
+  const isShuttle = l.path.length <= 3;
+  const isSplit = !isShuttle && LINES.filter(o=>o.line===key && o.path.length>3).length>1;  // 中和新蘆線兩條支線
+  const ctrl = l.path.map(([lon,lat])=>{ const [x,z]=xz(lon,lat); return new THREE.Vector3(x,y,z); });
+  const curve = new THREE.CatmullRomCurve3(ctrl, false, "centripetal");
+  const SUB = 12, N = ctrl.length, pts = [];
+  for(let i=0;i<(N-1)*SUB+1;i++) pts.push(curve.getPoint(i/((N-1)*SUB)));
+  const cum = [0]; for(let i=1;i<pts.length;i++) cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));
+  const stS = ctrl.map((_,i)=>cum[i*SUB]);
+  const L = cum[cum.length-1];
+  // 軌道
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, (N-1)*SUB, 0.2, 6, false),
+    new THREE.MeshStandardMaterial({color:l.color, emissive:l.color, emissiveIntensity:0.55, roughness:.4}));
+  scene.add(tube);
+  // 高架支柱（細）
+  if(y>1.2){ for(let i=0;i<pts.length;i+=SUB/2) supportPos.push([pts[i].x, pts[i].z, y]); }
+  // 站名、流量段
+  const names = ctrl.map(p=>nearestSt(p.x,p.z).name);
+  const fidx = ctrl.map(p=>nearestFlow(p.x,p.z));
+  const seg = [];  // 每段 i→i+1：[forward 載量索引, backward 載量索引]
+  for(let i=0;i<N-1;i++){
+    const a=fidx[i], b=fidx[i+1];
+    let e = EDG.segs.findIndex(s=>((s[0]===a&&s[1]===b)||(s[0]===b&&s[1]===a)) && s[2]===l.color);
+    if(e<0) e = EDG.segs.findIndex(s=>(s[0]===a&&s[1]===b)||(s[0]===b&&s[1]===a));
+    if(e<0){ seg.push(null); continue; }
+    edgeShare[e]++;
+    const fwd = EDG.segs[e][0]===a; seg.push(fwd ? [e, E+e] : [E+e, e]);
+  }
+  // 時刻：每段行駛時間
+  const segT = []; for(let i=0;i<N-1;i++) segT.push(Math.max(0.8,(stS[i+1]-stS[i])/V));
+  const mkTL = arr => { const dep=[0], arrv=[]; let t=0; arr.forEach((st,i)=>{ t+=st; arrv.push(t); t+=DWELL; dep.push(t); }); return {dep,arr:arrv,total:arrv[arrv.length-1]}; };
+  const tl = [mkTL(segT), mkTL([...segT].reverse())];
+  routes.push({li,key,color:l.color,isShuttle,isSplit,y,pts,cum,stS,L,N,names,seg,segT,tl});
+});
+
+function headway(r,t){
+  const peak = (t>=420&&t<540)||(t>=1020&&t<1140), late = t>=1380;
+  let h;
+  if(r.isShuttle) h = peak?6:8;
+  else if(r.key==="BR") h = peak?2.5:(late?8:5);
+  else if(r.key==="Y") h = peak?5:(late?10:7.5);
+  else if(r.key==="O"||r.key==="G") h = peak?4:(late?8:6.5);
+  else h = peak?3.5:(late?8:6);
+  return r.isSplit ? h*2 : h;
+}
+routes.forEach(r=>{ const deps=[]; for(let t=360;t<=1440;t+=headway(r,t)) deps.push(t); r.deps=deps; });
+
+/* 列車外觀 */
+const bodyGeo = new THREE.BoxGeometry(0.62,0.5,2.2);
+const winGeo = new THREE.BoxGeometry(0.66,0.16,1.9); winGeo.translate(0,0.06,0);
+const MAXT = 420;
+const bodyIM = new THREE.InstancedMesh(bodyGeo, new THREE.MeshLambertMaterial({color:0xffffff, emissive:0x2A2A2A}), MAXT);
+const winIM = new THREE.InstancedMesh(winGeo, new THREE.MeshBasicMaterial({color:0xffffff}), MAXT);
+[bodyIM, winIM].forEach(m=>{ m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0,new THREE.Color()); m.frustumCulled = false; m.count = 0; scene.add(m); });
+routes.forEach(r=>r.col = new THREE.Color(r.color));
+// 高架支柱：一次畫完
+{
+  const g = new THREE.CylinderGeometry(0.07,0.07,1,5); g.translate(0,0.5,0);
+  const im = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({color:0x2C3540}), supportPos.length);
+  supportPos.forEach(([x,z,h],i)=>{ DUMMY.position.set(x,0,z); DUMMY.scale.set(1,h,1); DUMMY.updateMatrix(); im.setMatrixAt(i,DUMMY.matrix); });
+  scene.add(im);
+}
+const RAMP = [[0,"#9FB6CC"],[0.5,"#F2D58A"],[0.8,"#F28B3C"],[1.05,"#E5484D"]].map(([v,c])=>[v,new THREE.Color(c)]);
+const tmpC = new THREE.Color();
+function crowdColor(x){
+  if(x<=RAMP[0][0]) return tmpC.copy(RAMP[0][1]);
+  for(let i=1;i<RAMP.length;i++) if(x<=RAMP[i][0]){ const [a,ca]=RAMP[i-1],[b,cb]=RAMP[i]; return tmpC.copy(ca).lerp(cb,(x-a)/(b-a)); }
+  return tmpC.copy(RAMP[RAMP.length-1][1]);
+}
+
+/* ---------- 資料（每月載入一次） ---------- */
+const cache = {};
+async function loadMonth(ym){
+  if(!cache[ym]) cache[ym] = Promise.all([get(`flow_${ym}.json`), get(`hourly_${ym}.json`)]);
+  return cache[ym];
+}
+let DAY = null;   // {load, act(站名→21), pred, total, totalPred}
+async function setDay(d){
+  $("dateIn").value = d;
+  document.querySelectorAll("#dayChips .chip").forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.d===d)));
+  const [fl, hr] = await loadMonth(d.slice(0,7));
+  const fd = fl.days[d], hd = hr.days[d];
+  if(!fd||!hd) return;
+  const act={}, pred={}, tot=new Array(21).fill(0), totP=new Array(21).fill(0);
+  hr.stations.forEach((n,i)=>{ const k=clean(n);
+    act[k] = act[k] ? act[k].map((v,j)=>v+hd.act[i][j]) : hd.act[i].slice();
+    pred[k] = pred[k] ? pred[k].map((v,j)=>v+hd.pred[i][j]) : hd.pred[i].slice();
+    hd.act[i].forEach((v,j)=>tot[j]+=v); hd.pred[i].forEach((v,j)=>totP[j]+=v); });
+  DAY = {load:fd.load, act, pred, tot, totP};
+  const info = DAYMAP[d];
+  const wk = info ? `（${info.dow}）` : "";
+  const tag = info && (info.label || info.custom) ? (info.custom || info.label) : "";
+  $("dayTag").hidden = !tag; $("dayTag").textContent = tag;
+  document.querySelector(".title h1").textContent = `${+d.slice(5,7)} 月 ${+d.slice(8)} 日${wk}的捷運，3D 回放`;
+  pickLabels();
+}
+function atHour(arr,t){         // 每小時總數 → 在 t 分鐘的內插值（以每小時中點為準）
+  const c = t/60 - 0.5, h0 = Math.floor(c), f = c - h0;
+  const v = h => { const i = HIX[((h%24)+24)%24]; return i===undefined ? 0 : arr[i]; };
+  return v(h0)*(1-f) + v(h0+1)*f;
+}
+
+/* 站名標籤（當天進站最多的幾站） */
+const labLayer = $("labels"); let labels = [];
+function pickLabels(){
+  labLayer.innerHTML = ""; labels = [];
+  const n = innerWidth < 720 ? 7 : 13;
+  const top = stList.filter(s=>DAY.act[s.name]).map(s=>[s, DAY.act[s.name].reduce((a,b)=>a+b,0)]).sort((a,b)=>b[1]-a[1]).slice(0,n);
+  top.forEach(([s])=>{ const el=document.createElement("div"); el.className="lab"; labLayer.appendChild(el); labels.push({s,el}); });
+}
+
+/* ---------- 列車位置 ---------- */
+const P = new THREE.Vector3(), Dv = new THREE.Vector3();
+function arcPoint(r, s, out, dir){
+  let lo=0, hi=r.cum.length-1;
+  s = Math.min(Math.max(s,0), r.L);
+  while(hi-lo>1){ const m=(lo+hi)>>1; if(r.cum[m]<=s) lo=m; else hi=m; }
+  const a=r.pts[lo], b=r.pts[hi], f=(s-r.cum[lo])/((r.cum[hi]-r.cum[lo])||1);
+  out.lerpVectors(a,b,f); dir.subVectors(b,a).setY(0).normalize();
+}
+// 某班車在出發後 e 分鐘：回傳 {s(沿線距離, 正向座標), seg, dwell, next}
+function trainState(r, d, e){
+  const tl = r.tl[d], n = r.N-1;
+  let i = 0; while(i<n-1 && e>=tl.dep[i+1]) i++;
+  let frac, dwell=false;
+  if(e < tl.dep[i]) { frac = 0; dwell = true; }
+  else if(e >= tl.arr[i]) { frac = 1; dwell = true; }
+  else { const x = (e-tl.dep[i])/(tl.arr[i]-tl.dep[i]); frac = x - Math.sin(2*Math.PI*x)/(2*Math.PI); }
+  // i 是這班車行進方向上的第 i 段；換回正向的站序
+  const si = d===0 ? i : n-1-i;
+  const sA = d===0 ? r.stS[si] : r.stS[si+1], sB = d===0 ? r.stS[si+1] : r.stS[si];
+  const nextIdx = d===0 ? si+1 : si;
+  const atIdx = frac>=1 ? nextIdx : (d===0 ? si : si+1);
+  return {s: sA + (sB-sA)*frac, si, dwell, nextName:r.names[nextIdx], atName:r.names[atIdx], endName: d===0 ? r.names[r.N-1] : r.names[0]};
+}
+function passengers(r, d, si, t){
+  const sg = r.seg[si]; if(!sg || !DAY) return 0;
+  const idx = sg[d], L = DAY.load;
+  const c = t/60 - 0.5, h0 = Math.floor(c), f = c - h0;
+  const i0 = HIX[((h0%24)+24)%24], i1 = HIX[(((h0+1)%24)+24)%24];
+  const perHour = (i0===undefined?0:L[i0][idx])*(1-f) + (i1===undefined?0:L[i1][idx])*f;
+  const tph = (60/headway(r,t)) * Math.max(1, (r.isSplit ? 2 : 1));
+  return perHour / tph;
+}
+
+/* ---------- 跟車 ---------- */
+let follow = null;   // {r, d, dep}
+const camGoal = new THREE.Vector3(), lookGoal = new THREE.Vector3(), lookCur = new THREE.Vector3();
+function pickFollow(t){
+  const cand = [];
+  routes.forEach(r=>{ if(r.isShuttle) return; [0,1].forEach(d=>r.deps.forEach(dep=>{ const e=t-dep; if(e>2 && e<r.tl[d].total-8) cand.push({r,d,dep}); })); });
+  if(!cand.length) return null;
+  // 優先跟比較擠的那幾班
+  cand.forEach(c=>{ const st=trainState(c.r,c.d,t-c.dep); c.p=passengers(c.r,c.d,st.si,t)/(CAP[c.r.key]||2000); });
+  cand.sort((a,b)=>b.p-a.p);
+  return cand[Math.floor(Math.random()*Math.min(8,cand.length))];
+}
+
+/* ---------- 主迴圈 ---------- */
+let T = 450, speed = 5, playing = !REDUCED, last = 0, visible = true, raf = 0;
+const slider = $("slider");
+function fmt(t){ const m=Math.floor(t)%1440; return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0"); }
+const nf = new Intl.NumberFormat("zh-TW");
+
+let dirty = true, slowFrames = 0, fpsT = 0, fpsN = 0;
+function frame(now){
+  raf = 0;
+  const rawDt = last ? (now-last)/1000 : 0, dt = Math.min(0.1, rawDt); last = now;
+  if(playing){ T += dt*speed; if(T>=1560) T = 300; }
+  // 太慢就自動降解析度
+  if(rawDt){ fpsT += rawDt; fpsN++; if(fpsT > 1.5){ if(fpsN/fpsT < 30 && PR > 1){ PR = 1; renderer.setPixelRatio(PR); resize(); } fpsT = 0; fpsN = 0; } }
+  const moving = playing || follow || controls.autoRotate || dirty;
+  dirty = false;
+  draw();
+  if(visible && !raf && moving) raf = requestAnimationFrame(frame);
+}
+const setText = (el, v) => { if(el._v !== v){ el._v = v; el.textContent = v; } };
+const elClock = $("clock"), elAct = $("kAct"), elPred = $("kPred"), elTrains = $("kTrains");
+const heights = stList.map(()=>[0,0]);
+function draw(){
+  if(!DAY) return;
+  const t = T;
+  setText(elClock, fmt(t));
+  if(document.activeElement !== slider) slider.value = Math.floor(t);
+  // 柱子
+  stList.forEach((s,i)=>{
+    const a = DAY.act[s.name], p = DAY.pred[s.name];
+    const ha = a ? atHour(a,t)*H_SCALE : 0, hp = p ? atHour(p,t)*H_SCALE : 0;
+    heights[i][0] = ha; heights[i][1] = hp; s.top = Math.max(ha,hp);
+  });
+  updateStations(heights);
+  setText(elAct, nf.format(Math.round(atHour(DAY.tot,t)/100)*100));
+  setText(elPred, nf.format(Math.round(atHour(DAY.totP,t)/100)*100));
+  // 列車
+  let k = 0;
+  for(const r of routes){
+    for(let d=0; d<2; d++){
+      const tl = r.tl[d];
+      for(const dep of r.deps){
+        const e = t - dep; if(e < -0.0001 || e > tl.total) continue;
+        if(k >= MAXT) break;
+        const st = trainState(r,d,e);
+        arcPoint(r, st.s, P, Dv);
+        const side = d===0 ? 1 : -1;
+        DUMMY.position.set(P.x + (-Dv.z)*0.36*side, r.y + 0.42, P.z + Dv.x*0.36*side);
+        DUMMY.scale.set(1,1,1);
+        DUMMY.lookAt(DUMMY.position.x + Dv.x*side, DUMMY.position.y, DUMMY.position.z + Dv.z*side);
+        DUMMY.updateMatrix();
+        bodyIM.setMatrixAt(k, DUMMY.matrix); winIM.setMatrixAt(k, DUMMY.matrix);
+        bodyIM.setColorAt(k, r.col);
+        winIM.setColorAt(k, crowdColor(passengers(r,d,st.si,t)/(CAP[r.key]||2000)));
+        k++;
+      }
+    }
+  }
+  bodyIM.count = winIM.count = k;
+  bodyIM.instanceMatrix.needsUpdate = winIM.instanceMatrix.needsUpdate = true;
+  if(bodyIM.instanceColor) bodyIM.instanceColor.needsUpdate = true;
+  if(winIM.instanceColor) winIM.instanceColor.needsUpdate = true;
+  setText(elTrains, k + " 班");
+  // 跟車鏡頭
+  if(follow){
+    const {r,d,dep} = follow, e = t-dep;
+    if(e<0 || e>r.tl[d].total-0.5){ follow = pickFollow(t); if(!follow){ stopFollow(); } }
+  }
+  if(follow){
+    const {r,d,dep} = follow, st = trainState(r,d,t-dep);
+    arcPoint(r, st.s, P, Dv);
+    const side = d===0?1:-1;
+    const fx = Dv.x*side, fz = Dv.z*side;
+    const px = P.x + (-Dv.z)*0.36*side, pz = P.z + Dv.x*0.36*side;
+    camGoal.set(px - fx*9 + (-fz)*2.5, r.y + 4.2, pz - fz*9 + fx*2.5);
+    lookGoal.set(px + fx*10, r.y + 0.6, pz + fz*10);
+    camera.position.lerp(camGoal, 0.08); lookCur.lerp(lookGoal, 0.12); camera.lookAt(lookCur);
+    const pp = Math.round(passengers(r,d,st.si,t));
+    const fEl = $("follow");
+    const html = `<div class="ln"><span class="sw" style="background:${r.color}"></span>${LINE_NAME[r.key]||r.key}　往${st.endName}</div>`+
+      `<div>${st.dwell ? "停靠 "+st.atName : "下一站 "+st.nextName}　·　車上約 <b class="num">${nf.format(Math.round(pp/10)*10)}</b> 人（估計）</div>`;
+    if(fEl._h !== html){ fEl._h = html; fEl.innerHTML = html; }
+  } else {
+    controls.update();
+  }
+  // 標籤
+  const w = VW, h = VH;
+  for(const L of labels){
+    P.set(L.s.x, (L.s.top||0) + 1.2, L.s.z).project(camera);
+    const show = !(P.z>1 || Math.abs(P.x)>1.1 || Math.abs(P.y)>1.1);
+    if(L.shown !== show){ L.shown = show; L.el.style.display = show ? "" : "none"; }
+    if(!show) continue;
+    L.el.style.transform = `translate(${Math.round((P.x+1)/2*w)}px,${Math.round((1-P.y)/2*h)}px) translate(-50%,-100%)`;
+    const v = DAY.act[L.s.name] ? Math.round(atHour(DAY.act[L.s.name],t)/10)*10 : 0;
+    if(L.v !== v){ L.v = v; L.el.innerHTML = `${L.s.name}<b>${nf.format(v)}</b>`; }
+  }
+  renderer.render(scene, camera);
+}
+function kick(){ dirty = true; if(!raf && visible){ last = 0; raf = requestAnimationFrame(frame); } }
+let VW = 1, VH = 1;
+
+function resize(){
+  const w = cv.clientWidth, h = cv.clientHeight;
+  VW = w; VH = h;
+  renderer.setSize(w, h, false); camera.aspect = w/h; camera.updateProjectionMatrix();
+  if(!homed && w>0){ homed = true; homeCamera(); }
+  kick();
+}
+let homed = false;
+new ResizeObserver(resize).observe(cv);
+
+/* ---------- 控制 ---------- */
+function setPlaying(p){ playing = p; $("play").textContent = p ? "❚❚ 暫停" : "▶ 播放"; controls.autoRotate = p && !REDUCED && !follow; kick(); }
+$("play").onclick = () => setPlaying(!playing);
+slider.addEventListener("input", ()=>{ T = +slider.value; if(playing) setPlaying(false); kick(); });
+document.querySelectorAll("#speed .chip").forEach(b=>b.onclick=()=>{
+  speed = +b.dataset.s; document.querySelectorAll("#speed .chip").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
+  if(!playing) setPlaying(true);
+});
+document.querySelectorAll("#dayChips .chip").forEach(b=>b.onclick=()=>setDay(b.dataset.d).then(kick));
+$("dateIn").addEventListener("change", e=>{ if(e.target.value) setDay(e.target.value).then(kick); });
+function stopFollow(){
+  follow = null; $("follow").hidden = true; $("followBtn").setAttribute("aria-pressed","false"); $("followBtn").textContent = "🚇 跟著一班車";
+  controls.enabled = true; controls.target.copy(lookCur); controls.autoRotate = playing && !REDUCED;
+}
+$("followBtn").onclick = () => {
+  if(follow){ stopFollow(); kick(); return; }
+  if(T<362 || T>1500){ T = 480; }
+  follow = pickFollow(T);
+  if(!follow) return;
+  lookCur.copy(controls.target);
+  controls.enabled = false; controls.autoRotate = false;
+  $("follow").hidden = false; $("followBtn").setAttribute("aria-pressed","true"); $("followBtn").textContent = "✕ 回到全景";
+  kick();
+};
+controls.addEventListener("start", ()=>{ controls.autoRotate = false; });
+controls.addEventListener("change", kick);
+
+new IntersectionObserver(es=>{ visible = es[0].isIntersecting; if(visible) kick(); }, {threshold:0.05}).observe($("stage"));
+
+await setDay("2026-10-16");
+$("loading").remove();
+if(!playing) setPlaying(false);
+resize();
+kick();
+})();
+</script>
+</body>
+</html>
