@@ -26,6 +26,7 @@ import pandas as pd  # noqa: E402
 from research import OUT, ROOT  # noqa: E402
 from research.folds import FOLDS, split  # noqa: E402
 from research import models  # noqa: E402
+from research.features import add_improvement_features  # noqa: E402
 from research.typhoon_fold import fold_typhoon_predict  # noqa: E402
 from common import load, evaluate  # noqa: E402
 import train_tabular as tt  # noqa: E402
@@ -128,6 +129,7 @@ def main():
     ap.add_argument("--folds", default="F0,F1,F2,F3,MAIN")
     ap.add_argument("--models", default="m0,m1,m2,m3,m4")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--extra", default="", help="improvement features (Task 2b): rain,trend,holiday")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     tt.XGB_EXTRA.update({"eta": 0.05})          # frozen v2 config (walkforward.py)
@@ -139,7 +141,8 @@ def main():
     res = json.loads(mpath.read_text(encoding="utf-8")) if mpath.exists() else {}
     for f in a.folds.split(","):
         ppath = OUT / f"pred_{a.tag}_{f}.pkl"
-        config = {"models": mods, "table": a.table}
+        extra = [e for e in a.extra.split(",") if e]
+        config = {"models": mods, "table": a.table, "extra": extra}
         if not a.force and should_skip(res, f, config, ppath.exists()):
             print(f"== {f}: done with the same config, skipped", flush=True)
             continue
@@ -148,6 +151,8 @@ def main():
         check_table(g)
         if t_all is None:
             t_all = typhoon_rows(g)
+        if extra:
+            feats = feats + add_improvement_features(g, extra)
         has_hist = g.med4.notna() | g.mean4.notna()
         fit, sc = split(g, f, has_hist)
         cold = ~has_hist.loc[sc.index].values

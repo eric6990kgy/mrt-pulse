@@ -50,3 +50,35 @@ def prev_holiday_ratio(g, shrink_days=4.0):
         w = s.days.sum() / (s.days.sum() + shrink_days)
         out.loc[idx] = np.exp(w * r_st + (1 - w) * r_net)
     return out.rename("hol_prev_ratio")
+
+
+def observed_rain_daily(root=None):
+    """observed daily rain (mm) per weather zone and date, from the hourly observations (2023 + 2024-26 files)"""
+    import research
+    ext = (root or research.ROOT) / "data" / "external" / "weather"
+    parts = []
+    for f in ("weather_hourly_2023_obs.csv", "weather_hourly.csv"):
+        if (ext / f).exists():
+            parts.append(pd.read_csv(ext / f, usecols=["zone", "datetime", "obs_precip_mm"], parse_dates=["datetime"]))
+    w = pd.concat(parts).drop_duplicates(["zone", "datetime"], keep="last")
+    w["date"] = w.datetime.dt.normalize()
+    return w.groupby(["zone", "date"]).obs_precip_mm.sum(min_count=1)
+
+
+EXTRA = ("base_rain_mean", "rain_vs_base", "trend2", "hol_prev_ratio")
+
+
+def add_improvement_features(g, which):
+    """which: subset of {'rain', 'trend', 'holiday'}; adds the columns in place, returns their names"""
+    added = []
+    if "rain" in which:
+        r = base_rain(g, observed_rain_daily())
+        g["base_rain_mean"], g["rain_vs_base"] = r.base_rain_mean.astype("float32"), r.rain_vs_base.astype("float32")
+        added += ["base_rain_mean", "rain_vs_base"]
+    if "trend" in which:
+        g["trend2"] = trend2(g).astype("float32")
+        added.append("trend2")
+    if "holiday" in which:
+        g["hol_prev_ratio"] = prev_holiday_ratio(g).astype("float32")
+        added.append("hol_prev_ratio")
+    return added
