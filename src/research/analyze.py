@@ -32,6 +32,7 @@ def pair_correlations(R, H, types, rng=None, n_random=2000):
 
 
 import json  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 from research import OUT, ROOT  # noqa: E402
 from research.folds import FOLDS, DEV  # noqa: E402
@@ -99,10 +100,14 @@ DAY_FEATS = ["dow", "weekend", "is_workday", "is_makeup_workday", "holiday", "ho
              "fc_precip_day", "fc_wet_hours_day", "month"]
 
 
-def day_table(table="model_table_allwx_slim.pkl", cache="day_table.pkl"):
+DAY_TABLE = "model_table_allwx22_slim.pkl"     # research tables use the 22:00 cutoff
+
+
+def day_table(table=None):
     """one row per date: N (actual network entries), B (network day-type baseline), day-level features.
-    Cached; built once from the (slim) model table."""
-    path = OUT / cache
+    Cached per source table; built once from the (slim) model table."""
+    table = table or DAY_TABLE
+    path = OUT / f"day_{Path(table).stem}.pkl"
     if path.exists():
         return pd.read_pickle(path)
     import train_tabular as tt
