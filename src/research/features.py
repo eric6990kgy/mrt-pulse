@@ -25,3 +25,28 @@ def base_rain(g, rain_daily):
 def trend2(g):
     """mean of the two most recent same-weekday clean days / med4 (> 1 when the level is rising)"""
     return ((g.lag7 + g.lag14) / 2 / g.med4.where(g.med4 > 0)).rename("trend2")
+
+
+def prev_holiday_ratio(g, shrink_days=4.0):
+    """For holiday rows: the station's actual / day-type baseline on the SAME holiday group in EARLIER years,
+    shrunk (in log space, by station-days) toward the network ratio of those years. NaN on the first occurrence
+    and on non-holiday rows. Uses only years before the target row's year."""
+    h = g.holiday_type.astype(str)
+    hol = ~h.isin(["none", "其他假日"])
+    x = g.loc[hol, ["o", "date", "n", "base_adj"]].assign(grp=h[hol].values, yr=g.loc[hol, "date"].dt.year.values)
+    x["o"] = x.o.astype(str)
+    st = x.groupby(["grp", "o", "yr"]).agg(n=("n", "sum"), b=("base_adj", "sum"), days=("date", "nunique"))
+    net = x.groupby(["grp", "yr"])[["n", "base_adj"]].sum()
+    out = pd.Series(np.nan, index=g.index, dtype=float)
+    for (grp, o, yr), idx in x.groupby(["grp", "o", "yr"]).groups.items():
+        s = st.loc[(grp, o)]
+        s = s[s.index < yr]
+        nt = net.loc[grp]
+        nt = nt[nt.index < yr]
+        if s.empty or s.b.sum() <= 0:
+            continue
+        r_st = np.log(s.n.sum() / s.b.sum())
+        r_net = np.log(nt.n.sum() / nt.base_adj.sum())
+        w = s.days.sum() / (s.days.sum() + shrink_days)
+        out.loc[idx] = np.exp(w * r_st + (1 - w) * r_net)
+    return out.rename("hol_prev_ratio")

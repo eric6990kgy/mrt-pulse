@@ -39,3 +39,28 @@ def test_trend2_flat_is_one_rising_is_above_one():
     rising["med4"] = rising[["lag7", "lag14", "lag21", "lag28"]].median(axis=1)
     full = rising.lag28.notna()                     # rows with all four weeks of history
     assert (features.trend2(rising)[full] > 1).all()
+
+
+def holidays():
+    rows = []
+    for y, ratios in ((2023, {"A": 0.5, "B": 0.8}), (2024, {"A": 0.5, "B": 0.8}), (2025, {"A": 0.3, "B": 0.3})):
+        for day in (1, 2):
+            for o, r in ratios.items():
+                rows.append({"o": o, "hour": 8, "date": pd.Timestamp(f"{y}-02-0{day}"), "holiday_type": "春節",
+                             "base_adj": 1000.0, "n": 1000.0 * r})
+    rows.append({"o": "A", "hour": 8, "date": pd.Timestamp("2025-03-03"), "holiday_type": "none",
+                 "base_adj": 1000.0, "n": 1000.0})
+    return pd.DataFrame(rows)
+
+
+def test_prev_holiday_ratio_uses_earlier_years_only():
+    g = holidays()
+    r = features.prev_holiday_ratio(g, shrink_days=0)
+    y = g.date.dt.year
+    assert r[y == 2023].isna().all()                              # first occurrence: no history
+    a25 = r[(y == 2025) & (g.o == "A") & (g.holiday_type == "春節")]
+    assert np.allclose(a25, 0.5)                                  # 2023-24 only, not 2025's own 0.3
+    assert r[g.holiday_type == "none"].isna().all()
+    shrunk = features.prev_holiday_ratio(g, shrink_days=4)
+    a = shrunk[(y == 2025) & (g.o == "A") & (g.holiday_type == "春節")].iloc[0]
+    assert 0.5 < a < 0.65                                         # pulled toward the network ratio (0.65)
