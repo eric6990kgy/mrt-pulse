@@ -29,6 +29,6 @@ def test_f0_trains_on_2023_only_and_main_covers_2026():
     g = table().assign(has_hist=True)             # boundaries only
     fit, sc = split(g, "F0", g.has_hist)
     assert fit.date.min().year == 2023 and fit.date.max() == pd.Timestamp("2023-12-31")
-    assert sc.date.min() == pd.Timestamp("2024-01-01") and sc.date.max() == pd.Timestamp("2024-06-30")
+    assert sc.date.min() == pd.Timestamp("2024-01-19") and sc.date.max() == pd.Timestamp("2024-06-30")  # first archived forecast
     fit, sc = split(g, "MAIN", g.has_hist)
     assert sc.date.min() == pd.Timestamp("2026-01-01") and sc.date.max() == pd.Timestamp("2026-10-31")

@@ -383,6 +383,10 @@ def build(ev_rule="rare", out_name="model_table.pkl", with_2023=True, wx_proxy=F
             warn = ((g.sea_warning == 1) | (g.land_warning == 1)) & (g.typhoon_off == 0)
             g["warn_gust"] = np.where(warn, g.fc_gust_day_max.fillna(0), 0.0)
 
+    # memory: release intermediates still referenced by this function before the final row filter copies g
+    del e, src, left, fb, tr, wk, daily, cs, prev, sday, closed
+    import gc
+    gc.collect()
     g = g[~g.closed_known].drop(columns=["closed", "closed_known"])   # known closures: neither trained on nor scored
     g["split"] = np.select([g.date <= TRAIN_END, g.date <= VAL_END], ["train", "val"], "test")
     g["y"] = np.log1p(g.n)
