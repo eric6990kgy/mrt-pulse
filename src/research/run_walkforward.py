@@ -12,6 +12,7 @@ A fold is skipped only when its predictions and metrics exist with the same mode
 crash); --force reruns it. Tables without 2023 are refused (station profile features would leak).
 """
 import argparse
+import gc
 import json
 import sys
 import time
@@ -33,6 +34,17 @@ import typhoon_v2 as tv  # noqa: E402
 KEEP = ["o", "hour", "date", "n", "dow", "holiday_type", "is_makeup_workday", "typhoon_off", "typhoon_p1",
         "typhoon_p2", "nye", "st_weekend_ratio", "fc_precip_day", "base_adj", "med4"]
 LEARNED = ("m2", "m3", "m4")
+
+
+DAY_TYPE_COLS = ["holiday_type", "is_makeup_workday", "typhoon_off", "typhoon_p1", "typhoon_p2", "nye"]
+BASE_COLS = ["med4", "mean4", "lag1d", "base_adj", "sun4"]
+
+
+def needed_columns(feats):
+    """columns the models, the typhoon module and the evaluation read (the rest of the 82 are dropped to fit
+    the run in 8 GB of RAM)"""
+    cols = list(feats) + KEEP + DAY_TYPE_COLS + BASE_COLS + tv.COLS + ["typhoon_name", "y"]
+    return list(dict.fromkeys(cols))
 
 
 def should_skip(res, fold, config, pred_exists):
@@ -109,6 +121,8 @@ def main():
     tt.XGB_ROUNDS = 1500
     mods = a.models.split(",")
     g, feats = load(("base", "cal", "wxlite", "event"), table=ROOT / "data" / "processed" / a.table)
+    g.drop(columns=[c for c in g.columns if c not in needed_columns(feats)], inplace=True)
+    gc.collect()
     check_table(g)
     has_hist = g.med4.notna() | g.mean4.notna()
     t_all = typhoon_rows(g)
@@ -122,6 +136,7 @@ def main():
             print(f"== {f}: done with the same config, skipped", flush=True)
             continue
         out, info, timing = run_fold(g, feats, f, mods, has_hist, t_all)
+        gc.collect()
         out.to_pickle(ppath)
         cols = [c for c in mods + ["m4_raw"] if c in out]
         res[f] = {"metrics": evaluate(out, cols), "typhoon": info, "seconds": timing, "features": feats,

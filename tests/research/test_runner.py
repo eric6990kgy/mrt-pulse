@@ -19,3 +19,13 @@ def test_tables_without_2023_are_refused():
     check_table(ok)
     with pytest.raises(ValueError):
         check_table(pd.DataFrame({"date": pd.to_datetime(["2024-01-01", "2026-10-31"])}))
+
+
+def test_needed_columns_cover_models_typhoon_module_and_evaluation():
+    from research.run_walkforward import needed_columns, KEEP
+    import typhoon_v2 as tv
+    feats = ["lag7", "med4", "holiday_type", "fc_precip_day"]
+    cols = needed_columns(feats)
+    for c in feats + KEEP + tv.COLS + ["typhoon_name", "base_adj", "mean4", "lag1d", "sun4", "is_makeup_workday",
+                                       "typhoon_p1", "typhoon_p2", "nye", "st_weekend_ratio"]:
+        assert c in cols, c
