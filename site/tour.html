@@ -707,6 +707,8 @@ let lastM = -1;
 function setMorph(e){
   if(Math.abs(e-lastM)<1e-4) return; lastM = e;
   tour.mp.forEach((v,k)=>v.lerpVectors(tour.sp[k], tour.pts[k], e));
+  tour.mcum = [0]; for(let k=1;k<tour.mp.length;k++) tour.mcum.push(tour.mcum[k-1] + tour.mp[k].distanceTo(tour.mp[k-1]));   // 畫面上軌道的實際長度
+  tour.mL = tour.mcum[tour.mcum.length-1];
   buildTubes();
   SI.forEach(ci=>stMk[ci].position.copy(tour.mp[tour.pi[ci]]));
   orientStations(e);
@@ -724,7 +726,7 @@ const TM = {
 const B = (w,h,d) => new THREE.BoxGeometry(w,h,d);
 const TG = { body:B(0.66,0.5,1.5), skirt:B(0.6,0.1,1.42), roof:B(0.56,0.06,1.38), ac:B(0.34,0.08,0.42),
   band:B(0.672,0.18,1.24), mull:B(0.678,0.18,0.035), door:B(0.676,0.4,0.2), doorWin:B(0.682,0.15,0.12),
-  stripe:B(0.676,0.055,1.52), bogie:B(0.46,0.1,0.38), gang:B(0.48,0.4,0.14),
+  stripe:B(0.676,0.055,1.52), bogie:B(0.46,0.1,0.38), gang:B(0.56,0.44,0.12), coup:B(0.12,0.08,0.2),
   wind:B(0.54,0.2,0.04), nose:B(0.6,0.055,0.03), lamp:B(0.1,0.05,0.03), sign:B(0.3,0.05,0.03) };
 const wheelG = new THREE.CylinderGeometry(0.085,0.085,0.05,12); wheelG.rotateZ(Math.PI/2);
 const put = (g,geo,m,x,y,z) => { const o = new THREE.Mesh(geo,m); o.position.set(x,y,z); g.add(o); return o; };
@@ -740,7 +742,7 @@ for(let i=0;i<3;i++){
   put(g,TG.stripe,stripeMat,0,-0.13,0);                                      // 路線色腰帶
   for(const z of [-0.48,0.48]){ put(g,TG.bogie,TM.under,0,-0.35,z);
     for(const x of [-0.25,0.25]) for(const dz of [-0.12,0.12]) put(g,wheelG,TM.wheel,x,-0.36,z+dz); }
-  if(i<2) put(g,TG.gang,TM.under,0,0.02,-0.8);                               // 車廂之間的連通道
+  if(i<2){ put(g,TG.gang,TM.door,0,0.04,-0.79); put(g,TG.coup,TM.under,0,-0.28,-0.8); }   // 車廂之間的連通道（貫通道＋連結器），把兩節接起來
   if(i===0){ put(g,TG.wind,winMat,0,0.11,0.76); put(g,TG.nose,stripeMat,0,-0.13,0.765);
     put(g,TG.sign,TM.sign,0,0.25,0.765);
     for(const x of [-0.2,0.2]) put(g,TG.lamp,TM.head,x,-0.05,0.765); }
@@ -750,18 +752,22 @@ for(let i=0;i<3;i++){
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
 let heroS = 0, heroDir = 1;
 function placeHero(s){
+  // s 是真實路線上的距離；車廂間距要用「畫面上軌道」的距離量，否則直線版被拉長的路段會把車廂拉開
+  const M = tour.mcum, ML = tour.mL, C = tour.cum, sc = Math.min(Math.max(s,0),tour.L); let j = 0, k = C.length-1;
+  while(k-j>1){ const m=(j+k)>>1; if(C[m]<=sc) j=m; else k=m; }
+  const sm = M[j] + (sc-C[j])/((C[k]-C[j])||1)*(M[k]-M[j]);
   for(let i=0;i<3;i++){
-    const si = s - heroDir*i*1.6;
+    const si = sm - heroDir*i*1.56;
     let lo;
-    if(si < 0.3 || si > tour.L-0.3){   // 超出路線兩端：沿端點的方向往外延伸，車廂才不會擠在同一點
-      const e = si < 0.3 ? 0 : tour.L, inward = si < 0.3 ? 1 : -1;
-      lo = arcPoint(tour.mp,tour.cum,tour.L,e,tmpA,null);
-      arcPoint(tour.mp,tour.cum,tour.L,e+inward*0.5,tmpB,null);
+    if(si < 0.3 || si > ML-0.3){   // 超出路線兩端：沿端點的方向往外延伸，車廂才不會擠在同一點
+      const e = si < 0.3 ? 0 : ML, inward = si < 0.3 ? 1 : -1;
+      lo = arcPoint(tour.mp,M,ML,e,tmpA,null);
+      arcPoint(tour.mp,M,ML,e+inward*0.5,tmpB,null);
       const k = tmpB.sub(tmpA).normalize(), off = (si - e)*inward;          // off<0：在端點外面
       tmpA.addScaledVector(k, off); tmpB.copy(tmpA).addScaledVector(k, inward*heroDir*0.3);
     } else {
-      lo = arcPoint(tour.mp,tour.cum,tour.L,si,tmpA,null);
-      arcPoint(tour.mp,tour.cum,tour.L,si+heroDir*0.3,tmpB,null);
+      lo = arcPoint(tour.mp,M,ML,si,tmpA,null);
+      arcPoint(tour.mp,M,ML,si+heroDir*0.3,tmpB,null);
     }
     cars[i].position.set(tmpA.x, tmpA.y+0.62, tmpA.z);
     cars[i].lookAt(tmpB.x, tmpB.y+0.62, tmpB.z);
