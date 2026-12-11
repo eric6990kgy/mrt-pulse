@@ -555,8 +555,7 @@ const clouds = [];
   for(let i=0;i<14;i++){ const c = new THREE.Group(), n = 3 + Math.floor(rnd()*3);
     for(let j=0;j<n;j++){ const s = new THREE.Mesh(new THREE.IcosahedronGeometry(1,1), mat); s.scale.set(5+rnd()*5, 2+rnd()*1.6, 4+rnd()*4); s.position.set(j*5 - n*2.5 + rnd()*2, rnd()*1.5, (rnd()-.5)*4); c.add(s); }
     c.position.set(XL + rnd()*(XR-XL), 34 + rnd()*22, CZ - 40 - rnd()*130); c.userData.v = 0.6 + rnd()*0.9; solo.add(c); clouds.push(c); } }
-// 車流：小車沿著大街來回
-// 小車由幾個部件組成：車身（各車不同色）、車頂、車窗、輪胎、車燈；公車和計程車用同樣的部件放大或換色
+// 街上的車流與行人：汽車、計程車、公車、機車、行人，各自由幾個部件組成
 function mergeG(parts){   // parts: [geometry, x, y, z]，合併成一個幾何，讓每種材質只畫一次
   const pos = [], nor = [];
   parts.forEach(([geo,x,y,z])=>{ const g = geo.index ? geo.toNonIndexed() : geo.clone(); g.translate(x,y,z);
@@ -572,33 +571,61 @@ const carParts = {
   glass: mergeG([[BX(0.62,0.22,0.66),0,0.48,-0.06], ...[-0.36,0.36].flatMap(x=>[[tyre,x,0.13,0.42],[tyre,x,0.13,-0.42]])]),
   lamp:  mergeG([[BX(0.12,0.06,0.02),-0.24,0.3,0.685],[BX(0.12,0.06,0.02),0.24,0.3,0.685]]),
   tail:  mergeG([[BX(0.12,0.06,0.02),-0.24,0.3,-0.685],[BX(0.12,0.06,0.02),0.24,0.3,-0.685]]) };
-const carIM = new THREE.InstancedMesh(carParts.paint, soloMat(new THREE.MeshLambertMaterial({color:0xffffff})), NCAR);
-const carSub = [ new THREE.InstancedMesh(carParts.glass, soloMat(new THREE.MeshLambertMaterial({color:0x2A3139})), NCAR),
-                 new THREE.InstancedMesh(carParts.lamp, soloMat(new THREE.MeshBasicMaterial({color:0xFFF4D6})), NCAR),
-                 new THREE.InstancedMesh(carParts.tail, soloMat(new THREE.MeshBasicMaterial({color:0xE0322B})), NCAR) ];
 const carCols = [0xFFFFFF,0xE9ECEF,0x9AA3AD,0x5B6470,0xD9541E,0x0B6BBF,0xFFFFFF,0x2F3A46].map(c=>new THREE.Color(c));
-const KIND = { car:[1,1,1], taxi:[1,1,1], bus:[1.25,1.55,2.7] };
 const segPick = SEGS.filter(s=>s.hi-s.lo > 10), segW = segPick.map(s=>s.hi-s.lo), segSum = segW.reduce((a,b)=>a+b,0);
-const carsBg = Array.from({length:NCAR}, (_,i)=>{
-  const kind = i%9===0 ? "bus" : i%5===0 ? "taxi" : "car";
-  carIM.setColorAt(i, kind==="taxi" ? new THREE.Color(0xF2C200) : kind==="bus" ? new THREE.Color(0x2E8B57) : carCols[i%carCols.length]);
-  let u = rnd()*segSum, k = 0; while(k < segPick.length-1 && u > segW[k]){ u -= segW[k]; k++; }   // 路段越長，分到的車越多
-  const seg = segPick[k];
-  return {seg, kind, t: seg.lo + rnd()*(seg.hi-seg.lo), v: (3.6 + rnd()*6)*(kind==="bus"?0.6:1)*(rnd()<.5?1:-1)}; });
-[carIM, ...carSub].forEach(m=>{ m.frustumCulled = false; solo.add(m); });
+const pickSeg = () => { let u = rnd()*segSum, k = 0; while(k < segPick.length-1 && u > segW[k]){ u -= segW[k]; k++; } return segPick[k]; };  // 路段越長，分到的越多
+// 每一種「會動的東西」是一個車隊：幾個共用位置的 InstancedMesh（第一個依個體上色），沿著路段來回，到路底迴轉
+function fleet({n, parts, color, speed, lane, walk}){
+  const meshes = parts.map(([geo, mat]) => { const m = new THREE.InstancedMesh(geo, soloMat(mat), n); m.frustumCulled = false; solo.add(m); return m; });
+  const items = Array.from({length:n}, (_,i)=>{ meshes[0].setColorAt(i, color(i)); const seg = pickSeg();
+    return {seg, t: seg.lo + rnd()*(seg.hi-seg.lo), v: (speed[0] + rnd()*(speed[1]-speed[0]))*(rnd()<.5?1:-1), sd: rnd()<.5?1:-1, ph: rnd()*6.28}; });
+  return {meshes, items, lane, walk};
+}
+const MAT = (c) => new THREE.MeshLambertMaterial({color:c}), LIT = (c) => new THREE.MeshBasicMaterial({color:c});
+// 汽車與計程車
+const autos = fleet({ n: 70, speed: [3.6, 9.6], lane: 0.6,
+  parts: [[carParts.paint, MAT(0xffffff)], [carParts.glass, MAT(0x2A3139)], [carParts.lamp, LIT(0xFFF4D6)], [carParts.tail, LIT(0xE0322B)]],
+  color: i => i%5===0 ? new THREE.Color(0xF2C200) : carCols[i%carCols.length] });
+// 公車：長車身、整排側窗、擋風玻璃、路線牌
+const busTyre = new THREE.CylinderGeometry(0.16,0.16,0.1,10); busTyre.rotateZ(Math.PI/2);
+const buses = fleet({ n: 16, speed: [2.4, 4.8], lane: 0.62,
+  parts: [[mergeG([[BX(0.84,0.6,2.8),0,0.5,0]]), MAT(0xffffff)],
+          [mergeG([[BX(0.86,0.24,2.5),0,0.62,-0.05], [BX(0.72,0.34,0.02),0,0.56,1.41], ...[-0.4,0.4].flatMap(x=>[[busTyre,x,0.16,0.9],[busTyre,x,0.16,-0.9]])]), MAT(0x26303A)],
+          [mergeG([[BX(0.8,0.06,2.74),0,0.83,0]]), MAT(0xF2F4F6)],
+          [mergeG([[BX(0.42,0.08,0.02),0,0.76,1.415], [BX(0.12,0.06,0.02),-0.3,0.3,1.415], [BX(0.12,0.06,0.02),0.3,0.3,1.415]]), LIT(0xFFC24D)],
+          [mergeG([[BX(0.12,0.08,0.02),-0.3,0.32,-1.415], [BX(0.12,0.08,0.02),0.3,0.32,-1.415]]), LIT(0xE0322B)]],
+  color: i => new THREE.Color([0x2E8B57,0x1F6FB2,0xC8102E,0x3AA0A0][i%4]) });
+// 機車：車身、擋風板、安全帽依個體上色；騎士、座墊、輪子深色；靠路邊行駛
+const scootTyre = new THREE.CylinderGeometry(0.075,0.075,0.05,8); scootTyre.rotateZ(Math.PI/2);
+const scooters = fleet({ n: 60, speed: [4, 9], lane: 1.0,
+  parts: [[mergeG([[BX(0.18,0.13,0.46),0,0.17,0], [BX(0.17,0.24,0.05),0,0.3,0.19], [new THREE.SphereGeometry(0.062,8,6),0,0.64,-0.04]]), MAT(0xffffff)],
+          [mergeG([[BX(0.17,0.04,0.22),0,0.26,-0.08], [BX(0.2,0.24,0.13),0,0.43,-0.06], [scootTyre,0,0.075,0.21], [scootTyre,0,0.075,-0.2]]), MAT(0x30363D)],
+          [mergeG([[BX(0.06,0.04,0.02),0,0.36,0.22]]), LIT(0xFFF4D6)]],
+  color: i => new THREE.Color([0xFFFFFF,0xC8102E,0x1F6FB2,0x9AA3AD,0xF2C200,0x2E8B57,0x5B6470][i%7]) });
+// 行人：上衣依個體上色，頭、腿另外一色；走在路邊人行道，走路時身體輕輕上下
+const people = fleet({ n: 240, speed: [0.6, 1.4], lane: 1.75, walk: true,
+  parts: [[mergeG([[BX(0.17,0.19,0.11),0,0.3,0]]), MAT(0xffffff)],
+          [mergeG([[BX(0.14,0.2,0.09),0,0.1,0]]), MAT(0x3A4048)],
+          [mergeG([[new THREE.SphereGeometry(0.058,8,6),0,0.45,0]]), MAT(0xE8C4A0)]],
+  color: i => new THREE.Color([0xD9541E,0x0B6BBF,0xFFFFFF,0x2E8B57,0xF2C200,0x9AA3AD,0xC8102E,0x6C4FA3,0x2F3A46][i%9]) });
+const FLEETS = [autos, buses, scooters, people];
+let cityT = 0;
 function drawCity(dt){
   if(!solo.visible) return;
+  cityT += dt;
   clouds.forEach(c=>{ c.position.x += c.userData.v*dt; if(c.position.x > XR+30) c.position.x = XL-30; });
-  carsBg.forEach((c,i)=>{ const S = c.seg;
-    c.t += c.v*dt;                                                       // 到路底就迴轉，換到對向車道
-    if(c.t > S.hi){ c.t = 2*S.hi - c.t; c.v = -c.v; } else if(c.t < S.lo){ c.t = 2*S.lo - c.t; c.v = -c.v; }
-    const side = c.v>0 ? 0.6 : -0.6, fwd = c.v>0 ? 0 : Math.PI, y = bridgeY(S.axis, S.lane, c.t);
-    if(S.axis==="x"){ DUMMY.position.set(c.t, y, S.lane + side); DUMMY.rotation.y = Math.PI/2 + fwd; }
-    else { DUMMY.position.set(S.lane + side, y, c.t); DUMMY.rotation.y = fwd; }
-    DUMMY.scale.set(...KIND[c.kind]); DUMMY.updateMatrix();
-    carIM.setMatrixAt(i, DUMMY.matrix); carSub.forEach(m=>m.setMatrixAt(i, DUMMY.matrix)); });
-  DUMMY.rotation.set(0,0,0); DUMMY.scale.set(1,1,1);
-  carIM.instanceMatrix.needsUpdate = true; carSub.forEach(m=>m.instanceMatrix.needsUpdate = true);
+  FLEETS.forEach(F=>{ F.items.forEach((c,i)=>{ const S = c.seg;
+      c.t += c.v*dt;
+      if(c.t > S.hi){ c.t = 2*S.hi - c.t; c.v = -c.v; } else if(c.t < S.lo){ c.t = 2*S.lo - c.t; c.v = -c.v; }
+      let y = bridgeY(S.axis, S.lane, c.t), off;
+      if(F.walk){ off = c.sd*(F.lane - 0.4*y/BRIDGE_H); y += Math.abs(Math.sin(cityT*7 + c.ph))*0.025; }   // 橋上走在欄杆內側
+      else off = (c.v>0 ? 1 : -1)*F.lane;                                                               // 靠右行駛
+      const fwd = c.v>0 ? 0 : Math.PI;
+      if(S.axis==="x"){ DUMMY.position.set(c.t, y, S.lane + off); DUMMY.rotation.y = Math.PI/2 + fwd; }
+      else { DUMMY.position.set(S.lane + off, y, c.t); DUMMY.rotation.y = fwd; }
+      DUMMY.updateMatrix(); F.meshes.forEach(m=>m.setMatrixAt(i, DUMMY.matrix)); });
+    F.meshes.forEach(m=>m.instanceMatrix.needsUpdate = true); });
+  DUMMY.rotation.set(0,0,0);
 }
 
 /* ---------- 動畫：目前站的波紋、沿線流動的人潮光點 ---------- */
