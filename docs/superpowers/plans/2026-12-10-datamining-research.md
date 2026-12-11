@@ -8,7 +8,7 @@
 
 ## 目標
 
-用 CRISP-DM 流程與嚴謹的時序驗證，回答 RQ1–RQ4，產出論文式報告 `docs/research/paper.md`。報告裡的每個數字都能用附錄指令重現。
+用 CRISP-DM 流程與嚴謹的時序驗證，回答原始提案的 RQ1–RQ3（不另加研究問題），並做補充分析 A（特殊日誤差拆解）與 B（空間滯後），產出論文式報告 `docs/research/paper.md`。報告裡的每個數字都能用附錄指令重現。
 
 ## 架構
 
@@ -16,7 +16,8 @@
 src/research/            新研究程式（v2 程式只做最小改動）
   folds.py               F0–F3、MAIN 的切分與防洩漏檢查
   models.py              M0–M5 的訓練與預測（共用 v2 特徵與 xgb_l1w 設定）
-  network.py             全網每日總量模型與由上而下調和（M5）、神諭總量拆解（RQ4）
+  network.py             全網每日總量模型與由上而下調和（M5）、神諭總量拆解（補充分析 A）
+  spatial.py             空間權重矩陣、活動與雨量的空間滯後特徵（補充分析 B）
   stacking.py            NNLS 堆疊（M6）
   stats.py               DM 檢定（Newey–West）、週區塊 bootstrap、MASE
   run_walkforward.py     執行全部模型 × 全部期間 → results/research/
@@ -69,7 +70,7 @@ docs/research/paper.md   論文本文
 6. 執行全部 5 期 × M0–M4（背景，約 2–3 小時）→ `results/research/pred_{fold}.pkl`、`metrics_{fold}.json`。
    - 驗收：M4 在 F1–MAIN 的數字與 `walkforward_final.json` 相差 0.05 個百分點以內（重現性檢查）。
 
-## Task 3：M5 分層分解與 RQ4 拆解（負責：Claude）
+## Task 3：M5 分層分解與補充分析 A（負責：Claude）
 
 檔案範圍：`src/research/network.py`、`tests/research/test_network.py`
 
@@ -80,13 +81,31 @@ docs/research/paper.md   論文本文
    - 測試：合成資料學回已知比例；只用切點前的日子訓練。
 3. 神諭總量拆解：把預測縮放到實際總量後重算誤差。
    - 測試：神諭縮放後，全網每日誤差為 0。
-4. 執行 M5 與 RQ4 表 → `results/research/rq4.json`。
+4. 執行 M5 與補充分析 A 的表 → `results/research/analysis_a.json`。
+
+## Task 3b：空間滯後（老師建議的地緣做法，補充分析 B；負責：Claude）
+
+檔案範圍：`src/research/spatial.py`、`src/v2/dataset.py`（只新增欄位，不改既有欄位）、`tests/research/test_spatial.py`
+
+各個行為依序做紅→綠：
+1. 空間權重矩陣 W：從 `data/geo/` 讀座標與路線順序，wᵢⱼ = e^(−dᵢⱼ/λ)，對角線為 0，每列加總為 1。
+   - 測試：越近權重越大；沒有鄰居的站整列為 0。
+   - 測試：轉乘站在不同路線的名稱（例如 BL板橋、Y板橋）對到同一站。
+2. 空間滯後特徵：分數ᵢ' = 分數ᵢ + ρ × Σⱼ wᵢⱼ × 分數ⱼ。
+   - 套用在：場館活動分數（ev_n、各類活動旗標）、當天預報雨量。
+   - 測試：ρ=0 時等於原分數；只有場館站有活動時，鄰站得到正值、遠站接近 0。
+   - 測試：只用當天 20:00 前已知的資訊（活動日程、前一晚預報），不用任何當天實際人數或誤差。
+3. 參數挑選：ρ ∈ {0, 0.25, 0.5, 1}，λ ∈ {1, 2 站或 0.8, 1.5 km}，距離分直線與沿線兩種，只在 F1–F3 挑。
+4. 對照實驗：M4 有空間項 vs 沒有空間項，跑 F1–MAIN。
+   - 報告四組 WAPE（全部、活動站、活動站周邊 1–2 站、其他站），以及相鄰站誤差相關是否下降。
+   - 結果寫入 `results/research/analysis_b.json`。
+5. 採用條件：F1–F3 的活動站周邊有改善，且其他站沒有變差。符合條件才把空間項併入 M4–M6 的最終版。
 
 ## Task 4：M6 NNLS 堆疊（負責：Claude）
 
 檔案範圍：`src/research/stacking.py`、`tests/research/test_stacking.py`
 
-1. NNLS 權重：非負、總和為 1。
+1. NNLS 權重（基模型 M2–M5；若 Task 3b 採用空間項，M4 改用有空間項的版本）：非負、總和為 1。
    - 測試：已知最佳組合的合成資料能學回權重；權重不會出現負數。
 2. 時序堆疊：第 k 期的權重只用第 k 期以前各期的樣本外預測。
    - 測試：用來學權重的日期全部早於該期測試的第一天。
