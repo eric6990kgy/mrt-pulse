@@ -730,7 +730,8 @@ const TG = { body:B(0.66,0.5,1.5), skirt:B(0.6,0.1,1.42), roof:B(0.56,0.06,1.38)
   wind:B(0.54,0.2,0.04), nose:B(0.6,0.055,0.03), lamp:B(0.1,0.05,0.03), sign:B(0.3,0.05,0.03) };
 const wheelG = new THREE.CylinderGeometry(0.085,0.085,0.05,12); wheelG.rotateZ(Math.PI/2);
 const put = (g,geo,m,x,y,z) => { const o = new THREE.Mesh(geo,m); o.position.set(x,y,z); g.add(o); return o; };
-for(let i=0;i<3;i++){
+const NCARS = 4;   // 列車節數
+for(let i=0;i<NCARS;i++){
   const g = new THREE.Group();
   put(g,TG.body,TM.body,0,0.03,0);
   put(g,TG.skirt,TM.under,0,-0.26,0);
@@ -742,11 +743,11 @@ for(let i=0;i<3;i++){
   put(g,TG.stripe,stripeMat,0,-0.13,0);                                      // 路線色腰帶
   for(const z of [-0.48,0.48]){ put(g,TG.bogie,TM.under,0,-0.35,z);
     for(const x of [-0.25,0.25]) for(const dz of [-0.12,0.12]) put(g,wheelG,TM.wheel,x,-0.36,z+dz); }
-  if(i<2){ put(g,TG.gang,TM.door,0,0.04,-0.79); put(g,TG.coup,TM.under,0,-0.28,-0.8); }   // 車廂之間的連通道（貫通道＋連結器），把兩節接起來
+  if(i<NCARS-1){ put(g,TG.gang,TM.door,0,0.04,-0.79); put(g,TG.coup,TM.under,0,-0.28,-0.8); }   // 車廂之間的連通道（貫通道＋連結器），把兩節接起來
   if(i===0){ put(g,TG.wind,winMat,0,0.11,0.76); put(g,TG.nose,stripeMat,0,-0.13,0.765);
     put(g,TG.sign,TM.sign,0,0.25,0.765);
     for(const x of [-0.2,0.2]) put(g,TG.lamp,TM.head,x,-0.05,0.765); }
-  if(i===2){ put(g,TG.wind,winMat,0,0.11,-0.76); for(const x of [-0.2,0.2]) put(g,TG.lamp,TM.tail,x,-0.05,-0.765); }
+  if(i===NCARS-1){ put(g,TG.wind,winMat,0,0.11,-0.76); for(const x of [-0.2,0.2]) put(g,TG.lamp,TM.tail,x,-0.05,-0.765); }
   hero.add(g); cars.push(g);
 }
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
@@ -756,7 +757,7 @@ function placeHero(s){
   const M = tour.mcum, ML = tour.mL, C = tour.cum, sc = Math.min(Math.max(s,0),tour.L); let j = 0, k = C.length-1;
   while(k-j>1){ const m=(j+k)>>1; if(C[m]<=sc) j=m; else k=m; }
   const sm = M[j] + (sc-C[j])/((C[k]-C[j])||1)*(M[k]-M[j]);
-  for(let i=0;i<3;i++){
+  for(let i=0;i<NCARS;i++){
     const si = sm - heroDir*i*1.56;
     let lo;
     if(si < 0.3 || si > ML-0.3){   // 超出路線兩端：沿端點的方向往外延伸，車廂才不會擠在同一點
