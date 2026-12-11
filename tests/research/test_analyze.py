@@ -23,3 +23,51 @@ def test_pair_correlations_separate_neighbours_same_type_and_random():
     types = np.array(["a", "a", "a", "a", "b"])
     r = analyze.pair_correlations(R, H, types, rng=np.random.default_rng(1))
     assert r["相鄰站"] > r["同類型但不相鄰"] > r["隨機兩站"] - 0.05
+
+
+def _fold(start, rng, names, scale):
+    rows = []
+    for d in pd.date_range(start, periods=10, freq="D"):
+        common = rng.normal(0, 0.2)
+        for o in names:
+            for h in (8, 18):
+                b = 1000.0
+                rows.append({"date": d, "hour": h, "o": o, "m1": b, "m4": b * np.exp(common * 0.5),
+                             "n": b * np.exp(common * scale), "typhoon_off": 0})
+    return pd.DataFrame(rows)
+
+
+def test_spatial_parameters_use_only_earlier_folds():
+    rng = np.random.default_rng(0)
+    names = ["台北車站", "中山", "雙連", "民權西路"]
+    order = ["F0", "F1", "F2"]
+    preds = {f: _fold(s, rng, names, 1.0) for f, s in zip(order, ["2024-01-20", "2024-07-01", "2025-01-01"])}
+    grid = {"dist": [("hops", 1.0, 2)], "rho": [0.0, 0.5, 1.0]}
+    res = analyze.spatial_time_ordered(preds, order, names, grid)
+    assert res["F0"]["rho"] == 0.0 and res["F0"]["learned_on"] == []
+    assert res["F1"]["learned_on"] == ["F0"] and res["F2"]["learned_on"] == ["F0", "F1"]
+    changed = {k: v.copy() for k, v in preds.items()}
+    changed["F2"]["n"] = changed["F2"]["n"] * 0.1                     # future actuals change
+    res2 = analyze.spatial_time_ordered(changed, order, names, grid)
+    assert res["F1"]["rho"] == res2["F1"]["rho"]
+    assert np.allclose(preds["F1"]["m4s"], changed["F1"]["m4s"])
+
+
+def test_analysis_refuses_metrics_only_or_missing_runs(monkeypatch):
+    import json
+    import pytest
+    from pathlib import Path
+    tmp_path = Path(__file__).parent / "_tmp"          # the system temp folder is not writable on this machine
+    tmp_path.mkdir(exist_ok=True)
+    monkeypatch.setattr(analyze, "OUT", tmp_path)
+    (tmp_path / "metrics_x.json").write_text(json.dumps({"F1": {"config": {"models": ["m4"], "metrics_only": True}}}))
+    with pytest.raises(ValueError):
+        analyze.check_run("x", ["F1"])
+
+
+def test_command_line_entry_runs_from_the_repo_root():
+    import subprocess, sys
+    from research import ROOT
+    r = subprocess.run([sys.executable, "src/research/analyze.py", "__no_such_tag__"], cwd=ROOT,
+                       capture_output=True, text=True)
+    assert "No module named 'research'" not in r.stderr

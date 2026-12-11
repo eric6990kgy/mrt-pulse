@@ -2,10 +2,15 @@
 metrics by day type (RQ2) and station type (RQ3), network-day MAPE, DM test and block bootstrap (RQ1),
 supporting analysis A (oracle network total), supporting analysis B (spatial lag + pair correlations),
 M5 (top-down) and M6 (stacking). Writes results/research/analysis_<tag>.json."""
-import numpy as np
-import pandas as pd
+import sys
+from pathlib import Path
 
-import research  # noqa: F401
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # run as a script from the repo root
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+import research  # noqa: F401,E402
 from common import day_type, wape
 
 
@@ -32,7 +37,6 @@ def pair_correlations(R, H, types, rng=None, n_random=2000):
 
 
 import json  # noqa: E402
-from pathlib import Path  # noqa: E402
 
 from research import OUT, ROOT  # noqa: E402
 from research.folds import FOLDS, DEV  # noqa: E402
@@ -75,11 +79,14 @@ def daily_loss(df, col):
     return (df.n - df[col]).abs().groupby(df.date).sum()
 
 
-def rq1_test(df, model, base="m1"):
+def rq1_test(df, model="m4", base="m1"):
+    """the single pre-registered hypothesis: M4 (fixed in advance, not picked after looking) beats M1"""
     lb, lm = daily_loss(df, base), daily_loss(df, model)
     d = (lb - lm).sort_index()
     daily = pd.DataFrame({"date": lb.index, "err_base": lb.values, "err_model": lm.values})
-    return {"DM": stats.dm_test(d.values, lag=7), "週區塊 bootstrap": stats.block_bootstrap_improvement(daily, 2000, 0)}
+    return {"模型": model, "對照": base, "DM": stats.dm_test(d.values, lag=7),
+            "週區塊 bootstrap（1 週）": stats.block_bootstrap_improvement(daily, 2000, 0, weeks=1),
+            "週區塊 bootstrap（2 週，敏感度）": stats.block_bootstrap_improvement(daily, 2000, 0, weeks=2)}
 
 
 def analysis_a(df, cols):
@@ -89,7 +96,8 @@ def analysis_a(df, cols):
         o = network.oracle(df, c)
         x = df.assign(o=o)
         out[c] = {k: {"WAPE": round(wape(z.n, z[c]), 2), "神諭總量後": round(wape(z.n, z.o), 2),
-                      "總量誤差占比%": round(100 * (1 - wape(z.n, z.o) / max(wape(z.n, z[c]), 1e-9)), 1)}
+                      # NOT an error share (absolute errors do not decompose): the relative change after the oracle
+                      "神諭縮放後誤差變化%": round(100 * (wape(z.n, z.o) / max(wape(z.n, z[c]), 1e-9) - 1), 1)}
                   for k, z in [("全部", x)] + list(x.groupby("day_type"))}
     return out
 
@@ -108,7 +116,8 @@ def day_table(table=None):
     Cached per source table; built once from the (slim) model table."""
     table = table or DAY_TABLE
     path = OUT / f"day_{Path(table).stem}.pkl"
-    if path.exists():
+    src = ROOT / "data" / "processed" / table
+    if path.exists() and (not src.exists() or path.stat().st_mtime >= src.stat().st_mtime):
         return pd.read_pickle(path)
     import train_tabular as tt
     g = pd.read_pickle(ROOT / "data" / "processed" / table)
@@ -164,7 +173,41 @@ def spatial_select(dev, names, grid):
     return best, table
 
 
+def spatial_time_ordered(preds, order, names, grid):
+    """supporting analysis B, time-respecting: fold k's (distance, lambda, rho) are chosen on the folds before k
+    only (the first fold gets rho = 0, i.e. no spatial term). Adds column m4s to every fold in place."""
+    out = {}
+    for i, f in enumerate(order):
+        past = [preds[k] for k in order[:i]]
+        if past:
+            best, table = spatial_select(past, names, grid)
+            _, kind, lam, max_d, rho, W = best
+        else:
+            kind, lam, max_d, rho, W, table = None, None, None, 0.0, None, []
+        df = preds[f]
+        df["m4s"] = spatial.update_predictions(df, "m4", "m1", W, names, rho) if rho else df.m4.values
+        out[f] = {"dist": kind, "lambda": lam, "max_d": max_d, "rho": rho, "learned_on": list(order[:i]),
+                  "grid": table}
+    return out
+
+
+def check_run(tag, folds):
+    """refuse prediction files that do not belong to the recorded run (metrics-only runs keep no predictions)"""
+    mpath = OUT / f"metrics_{tag}.json"
+    if not mpath.exists():
+        raise ValueError(f"no metrics_{tag}.json: run run_walkforward.py first")
+    m = json.loads(mpath.read_text(encoding="utf-8"))
+    for f in folds:
+        cfg = m.get(f, {}).get("config", {})
+        if cfg.get("metrics_only"):
+            raise ValueError(f"{tag}/{f} was a metrics-only run: its prediction file (if any) is not from that run")
+        p = OUT / f"pred_{tag}_{f}.pkl"
+        if p.exists() and p.stat().st_mtime > mpath.stat().st_mtime + 60:
+            raise ValueError(f"pred_{tag}_{f}.pkl is newer than its metrics: rerun the fold")
+
+
 def main(tag="base", folds=("F0", "F1", "F2", "F3", "MAIN")):
+    check_run(tag, folds)
     preds = load_preds(tag, folds)
     allrows = pd.concat([df[["o", "st_weekend_ratio"]].assign(o=df.o.astype(str)) for df in preds.values()])
     ratio = allrows.groupby("o").st_weekend_ratio.first()          # union of stations over all folds
@@ -177,16 +220,12 @@ def main(tag="base", folds=("F0", "F1", "F2", "F3", "MAIN")):
         if "m4" in df:
             df["m5"], info = m5_fold(df, dd, f)
             res["folds"].setdefault(f, {})["M5 全網模型"] = info
-    # supporting analysis B: spatial lag on M4, parameters from the development folds
-    dev = [preds[f] for f in DEV if f in preds]
-    if dev:
+    # supporting analysis B: spatial lag on M4; each fold's parameters come from the earlier folds only
+    order = [f for f in ("F0", "F1", "F2", "F3", "MAIN") if f in preds]
+    if all("m4" in preds[f] for f in order):
         grid = {"dist": [("hops", 1.0, 2), ("hops", 2.0, 2), ("km", 0.8, 3.0), ("km", 1.5, 3.0)],
                 "rho": [0.0, 0.1, 0.25, 0.5]}
-        best, table = spatial_select(dev, names, grid)
-        res["補充分析B 參數表"] = table
-        res["補充分析B 選定"] = {"dist": best[1], "lambda": best[2], "max_d": best[3], "rho": best[4]}
-        for df in preds.values():
-            df["m4s"] = spatial.update_predictions(df, "m4", "m1", best[5], names, best[4])
+        res["補充分析B 參數（只用更早的期間挑）"] = spatial_time_ordered(preds, order, names, grid)
         H = spatial.hop_matrix(names)
         types = stypes.reindex(names).fillna("通勤站").values
         corr = {}
@@ -211,9 +250,7 @@ def main(tag="base", folds=("F0", "F1", "F2", "F3", "MAIN")):
         cols = [c for c in ("m0", "m1", "m2", "m3", "m4", "m4_raw", "m5", "m4s", "m6") if c in df]
         r = res["folds"].setdefault(f, {})
         r["指標"] = metrics(df, cols)
-        best_model = min((c for c in cols if c not in ("m0", "m1", "m4_raw")), key=lambda c: wape(df.n, df[c]))
-        r["RQ1 檢定"] = {"模型": best_model, "對照": "m1", **rq1_test(df, best_model, "m1"),
-                       "M4 對 M1": rq1_test(df, "m4", "m1") if "m4" in df else None}
+        r["RQ1 檢定（事先指定 M4 對 M1）"] = rq1_test(df, "m4", "m1") if "m4" in df else None
         r["補充分析A"] = analysis_a(df, [c for c in ("m4", "m5") if c in df])
     (OUT / f"analysis_{tag}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     return res

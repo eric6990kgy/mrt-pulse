@@ -36,3 +36,20 @@ def test_time_ordered_stacking_uses_only_earlier_folds():
     assert np.allclose(res["F1"]["weights"], res2["F1"]["weights"])
     assert np.allclose(res["F2"]["weights"], res2["F2"]["weights"])
     assert len(res["F2"]["pred"]) == len(folds["F2"])
+
+
+def test_nnls_is_the_exact_constrained_least_squares_at_any_sample_size():
+    # y is NOT reachable with weights summing to 1 (scale 2x + noise): the interior optimum is the
+    # Lagrange solution w = Q^-1 (c - lam 1), lam = (1'Q^-1 c - 1) / (1'Q^-1 1)
+    rng = np.random.default_rng(2)
+    for n in (200, 1_000_000):
+        a, b = rng.uniform(0, 100, n), rng.uniform(0, 100, n)
+        y = 2 * (0.4 * a + 0.6 * b) + rng.normal(0, 10, n)
+        P = np.c_[a, b]
+        Q, c, one = P.T @ P, P.T @ y, np.ones(2)
+        Qi = np.linalg.inv(Q)
+        lam = (one @ Qi @ c - 1) / (one @ Qi @ one)
+        ref = Qi @ (c - lam * one)
+        assert (ref > 0).all()
+        w = stacking.nnls_weights(P, y)
+        assert np.allclose(w, ref, atol=1e-6), (n, w, ref)

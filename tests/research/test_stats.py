@@ -46,3 +46,11 @@ def test_block_bootstrap_keeps_weeks_whole_and_is_reproducible():
     b = stats.block_bootstrap_improvement(x, n_boot=200, seed=1)
     assert a == b
     assert abs(a["improvement"] - 0.4) < 1e-9 and a["ci95"][0] <= 0.4 <= a["ci95"][1]
+
+
+def test_two_week_blocks_keep_pairs_of_weeks_together():
+    x = daily(n_weeks=30)
+    idx = stats.week_block_indices(x.date, np.random.default_rng(2), weeks=2)
+    assert len(idx) == len(x)
+    blocks = pd.Series((x.date.dt.to_period("W").values[idx])).value_counts()
+    assert (blocks % 7 == 0).all()

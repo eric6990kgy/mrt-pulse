@@ -21,16 +21,20 @@ def dm_test(d, lag=7):
     return {"mean": float(d.mean()), "t": float(t), "p_one_sided": float(st.norm.sf(t)), "days": int(len(d)), "lag": lag}
 
 
-def week_block_indices(dates, rng):
-    """row indices of one bootstrap sample drawn by whole calendar weeks (with replacement)"""
-    wk = dates.dt.to_period("W").values
-    uniq = np.unique(wk)
+def week_block_indices(dates, rng, weeks=1):
+    """row indices of one bootstrap sample drawn by blocks of `weeks` consecutive calendar weeks (with
+    replacement; the sample has as many blocks as the data)"""
+    wk = dates.dt.to_period("W")
+    first = wk.min()
+    blk = ((wk - first).apply(lambda x: x.n) // weeks).values
+    uniq = np.unique(blk)
+    wk = blk
     rows = {w: np.flatnonzero(wk == w) for w in uniq}
     draw = rng.choice(len(uniq), size=len(uniq), replace=True)
     return np.concatenate([rows[uniq[i]] for i in draw])
 
 
-def block_bootstrap_improvement(daily, n_boot=2000, seed=0):
+def block_bootstrap_improvement(daily, n_boot=2000, seed=0, weeks=1):
     """daily: date, err_base, err_model (sum of |actual - pred| per day). Improvement = 1 - sum err_model /
     sum err_base (= relative WAPE reduction); 95% CI from a weekly block bootstrap."""
     rng = np.random.default_rng(seed)
@@ -38,7 +42,8 @@ def block_bootstrap_improvement(daily, n_boot=2000, seed=0):
     eb, em = daily.err_base.values, daily.err_model.values
     sims = []
     for _ in range(n_boot):
-        i = week_block_indices(daily.date, rng)
+        i = week_block_indices(daily.date, rng, weeks)
         sims.append(1 - em[i].sum() / eb[i].sum())
     lo, hi = np.percentile(sims, [2.5, 97.5])
-    return {"improvement": float(point), "ci95": [float(lo), float(hi)], "n_boot": n_boot, "seed": seed}
+    return {"improvement": float(point), "ci95": [float(lo), float(hi)], "n_boot": n_boot, "seed": seed,
+            "block_weeks": weeks}

@@ -15,3 +15,4 @@ catboost_info/
 
 # research run (2026-12): per-row predictions are large; metrics JSON is committed
 results/research/*.pkl
+tests/research/_tmp/
