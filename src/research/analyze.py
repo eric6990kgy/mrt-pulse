@@ -210,7 +210,11 @@ SPATIAL_GRID = {"dist": [("hops", 1.0, 2), ("hops", 2.0, 2), ("km", 0.8, 3.0), (
                 "rho": [0.0, 0.1, 0.25, 0.5]}
 
 
-def main(tag="base", folds=("F0", "F1", "F2", "F3", "MAIN")):
+def output_path(tag, suffix=""):
+    return OUT / f"analysis_{tag}{suffix}.json"
+
+
+def main(tag="base", folds=("F0", "F1", "F2", "F3", "MAIN"), suffix=""):
     check_run(tag, folds)
     preds = load_preds(tag, folds)
     allrows = pd.concat([df[["o", "st_weekend_ratio"]].assign(o=df.o.astype(str)) for df in preds.values()])
@@ -255,7 +259,8 @@ def main(tag="base", folds=("F0", "F1", "F2", "F3", "MAIN")):
         r["指標"] = metrics(df, cols)
         r["RQ1 檢定（事先指定 M4 對 M1）"] = rq1_test(df, "m4", "m1") if "m4" in df else None
         r["補充分析A"] = analysis_a(df, [c for c in ("m4", "m5") if c in df])
-    (OUT / f"analysis_{tag}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    res["空間滯後參數組合"] = SPATIAL_GRID
+    output_path(tag, suffix).write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     return res
 
 

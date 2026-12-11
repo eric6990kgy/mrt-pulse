@@ -71,3 +71,8 @@ def test_command_line_entry_runs_from_the_repo_root():
     r = subprocess.run([sys.executable, "src/research/analyze.py", "__no_such_tag__"], cwd=ROOT,
                        capture_output=True, text=True)
     assert "No module named 'research'" not in r.stderr
+
+
+def test_output_name_keeps_grid_variants_apart():
+    assert analyze.output_path("main22").name == "analysis_main22.json"
+    assert analyze.output_path("main22", "_grid16").name == "analysis_main22_grid16.json"
