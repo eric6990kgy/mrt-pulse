@@ -48,6 +48,13 @@ def needed_columns(feats):
     return list(dict.fromkeys(cols))
 
 
+def put_rows(out, cols, hit, values):
+    """overwrite rows `hit` of each model column (XGBoost returns float32; pandas 3 refuses lossy setitem)"""
+    for m in cols:
+        out[m] = out[m].astype("float64")
+        out.loc[hit, m] = values
+
+
 def should_skip(res, fold, config, pred_exists):
     """resume only when the fold's predictions AND metrics exist and were made with the same config"""
     return bool(pred_exists) and res.get(fold, {}).get("config") == config
@@ -102,8 +109,7 @@ def run_fold(fit, sc, cold, feats, f, mods, t_all):
         timing[m] = round(time.time() - t0)
         print(f"  {m}: {timing[m]}s", flush=True)
     b1 = tt.base_pred(sc, adj=True).values
-    for m in [m for m in LEARNED if m in mods]:
-        out.loc[cold, m] = b1[cold]
+    put_rows(out, [m for m in LEARNED if m in mods], cold, b1[cold])
     if "m4" in mods:
         out["m4_raw"] = out["m4"]
     ty = sc.typhoon_off.values > 0
@@ -114,8 +120,7 @@ def run_fold(fit, sc, cold, feats, f, mods, t_all):
         pm = pd.Series(x.p.values, index=key)
         idx = pd.MultiIndex.from_frame(out[["o", "hour", "date"]].astype({"o": str}))
         hit = idx.isin(key)
-        for m in [m for m in LEARNED if m in mods]:
-            out.loc[hit, m] = pm.reindex(idx[hit]).values
+        put_rows(out, [m for m in LEARNED if m in mods], hit, pm.reindex(idx[hit]).values)
         info = {"typhoons": names, "rows": int(hit.sum()), **{k: v for k, v in info.items() if k != "inner_scores"},
                 "inner_scores": {k: round(v, 2) for k, v in info["inner_scores"].items()}}
         print(f"  typhoon module: {names} trained on {info['train']} -> {info['chosen']}", flush=True)

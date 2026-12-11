@@ -29,3 +29,58 @@ def test_needed_columns_cover_models_typhoon_module_and_evaluation():
     for c in feats + KEEP + tv.COLS + ["typhoon_name", "base_adj", "mean4", "lag1d", "sun4", "is_makeup_workday",
                                        "typhoon_p1", "typhoon_p2", "nye", "st_weekend_ratio"]:
         assert c in cols, c
+
+
+def test_typhoon_values_can_overwrite_float32_model_columns():
+    import numpy as np
+    from research.run_walkforward import put_rows
+    out = pd.DataFrame({"m4": np.array([1.0, 2.0, 3.0], dtype="float32")})
+    hit = np.array([False, True, True])
+    put_rows(out, ["m4"], hit, np.array([76.21219178, 109.80921367]))
+    assert out.m4.dtype == "float64" and np.isclose(out.m4.iloc[2], 109.80921367)
+
+
+def _synthetic_table():
+    import numpy as np
+    rng = np.random.default_rng(0)
+    rows = []
+    days = pd.date_range("2024-05-01", "2024-08-31", freq="D")
+    ty = {pd.Timestamp("2024-06-10"): "A", pd.Timestamp("2024-06-20"): "B", pd.Timestamp("2024-06-25"): "C",
+          pd.Timestamp("2024-07-24"): "D"}
+    for d in days:
+        for o in ("S1", "S2"):
+            for h in (8, 18):
+                base = 1000.0 if o == "S1" else 100.0
+                t = d in ty
+                rows.append({"o": o, "hour": h, "date": d, "dow": d.dayofweek, "n": base * (0.2 if t else 1) * rng.lognormal(0, .05),
+                             "med4": base, "mean4": base, "lag1d": base, "base_adj": base, "sun4": base, "lag7": base,
+                             "holiday_type": "none", "is_makeup_workday": 0, "typhoon_off": int(t), "typhoon_p1": 0,
+                             "typhoon_p2": 0, "nye": 0, "st_weekend_ratio": 0.8, "fc_precip_day": 30.0 if t else 1.0,
+                             "typhoon_name": ty.get(d, ""), "typhoon_day_idx": int(t), "zone": "z", "fc_wind_gust": 20.0,
+                             "fc_precip_mm": 1.0, "fc_gust_day_max": 40.0, "st_am_share": .5})
+    g = pd.DataFrame(rows)
+    g["holiday_type"] = g.holiday_type.astype("category")
+    g["o"] = g.o.astype("category")
+    g["y"] = np.log1p(g.n)
+    return g
+
+
+def test_run_fold_end_to_end_on_synthetic_data(monkeypatch):
+    import numpy as np
+    import research.run_walkforward as rw
+    import train_tabular as tt
+    monkeypatch.setitem(rw.FOLDS, "T", ("2024-06-30", "2024-07-01", "2024-08-31"))
+    monkeypatch.setattr(tt, "XGB_ROUNDS", 20)
+    g = _synthetic_table()
+    has_hist = pd.Series(True, index=g.index)
+    has_hist[(g.o == "S2") & (g.date == "2024-08-01")] = False             # a cold-start row
+    fit, sc = rw.split(g, "T", has_hist)
+    cold = ~has_hist.loc[sc.index].values
+    feats = ["lag7", "med4", "hour", "typhoon_off", "fc_precip_day"]
+    out, info, timing = rw.run_fold(fit, sc, cold, feats, "T", ["m0", "m1", "m2", "m3", "m4"], rw.typhoon_rows(g))
+    assert info["train"] == ["A", "B", "C"] and info["typhoons"] == ["D"]
+    for m in ("m0", "m1", "m2", "m3", "m4", "m4_raw"):
+        assert np.isfinite(out[m]).all() and (out[m] >= 0).all(), m
+    d = out[out.typhoon_off == 1]
+    assert np.allclose(d.m2, d.m4) and np.allclose(d.m3, d.m4)              # same typhoon module for M2-M4
+    assert np.isclose(out.loc[cold, "m4"], out.loc[cold, "m1"]).all()
