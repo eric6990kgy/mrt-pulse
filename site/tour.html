@@ -454,10 +454,56 @@ const nearRiver = (x,z,pad) => Math.abs(x-riverX(z)) < 8+pad || (z < CZ-20 && Ma
 // 道路：垂直於直線的大街，加上幾條平行幹道
 const ROADX = []; for(let x=XL+10; x<XR; x+=24) if(!nearRiver(x,CZ,4)) ROADX.push(x);
 const ROADZ = [CZ-24, CZ+26, CZ-70, CZ+72];
-{ const mat = soloMat(new THREE.MeshLambertMaterial({color:0xE3E6E9}));
-  ROADX.forEach(x=>{ const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6, ZN-ZF), mat); m.rotation.x=-Math.PI/2; m.position.set(x,0.04,CZ); solo.add(m); });
-  ROADZ.forEach(z=>{ const m = new THREE.Mesh(new THREE.PlaneGeometry(XR-XL, 2.6), mat); m.rotation.x=-Math.PI/2; m.position.set(XM,0.04,z); solo.add(m); }); }
 const onRoad = (x,z,pad) => ROADX.some(r=>Math.abs(x-r) < 1.3+pad) || ROADZ.some(r=>Math.abs(z-r) < 1.3+pad);
+// 道路跨河：短的橫越處架橋；沿著河道走的路段（太長、碰到地圖邊緣、或和另一座橋交叉）就在河岸斷開，車子在路底迴轉
+const BRIDGE_H = 0.55, RAMP = 3.5, BR = [], SEGS = [];   // SEGS：每條路可以開的路段 {axis, lane, lo, hi}
+{ const wetSpans = (axis, lane, lo, hi) => { const out = []; let a = null;
+    for(let t=lo; t<=hi; t+=0.5){ const wet = axis==="z" ? nearRiver(lane,t,1.8) : nearRiver(t,lane,1.8);
+      if(wet && a===null) a = t; if(!wet && a!==null){ out.push([a,t]); a = null; } }
+    if(a!==null) out.push([a,hi]); return out; };
+  const roads = [...ROADZ.map(z=>({axis:"x", lane:z, lo:XL, hi:XR})), ...ROADX.map(x=>({axis:"z", lane:x, lo:ZF, hi:ZN}))];
+  roads.forEach(r=>{ r.wet = wetSpans(r.axis, r.lane, r.lo, r.hi); r.cut = []; });
+  const edge = (r,a,b) => a <= r.lo+RAMP+1 || b >= r.hi-RAMP-1;
+  // 先決定東西向幹道的橋，再決定南北向大街的橋（不能和已有的橋交叉）
+  roads.filter(r=>r.axis==="x").forEach(r=>r.wet.forEach(([a,b])=>{
+    if(b-a <= 30 && !edge(r,a,b)) BR.push({axis:"x", lane:r.lane, a, b}); else r.cut.push([a,b]); }));
+  const m = RAMP + 2;
+  roads.filter(r=>r.axis==="z").forEach(r=>r.wet.forEach(([a,b])=>{
+    const hit = BR.some(q=>q.axis==="x" && r.lane > q.a-m && r.lane < q.b+m && q.lane > a-m && q.lane < b+m);
+    if(b-a <= 25 && !edge(r,a,b) && !hit) BR.push({axis:"z", lane:r.lane, a, b}); else r.cut.push([a,b]); }));
+  // 可以開的路段＝整條路扣掉斷開的部分（斷口兩邊各留 1 單位當河岸）
+  roads.forEach(r=>{ let pos = r.lo;
+    r.cut.sort((p,q)=>p[0]-q[0]).forEach(([a,b])=>{ if(a-1-pos > 2) SEGS.push({axis:r.axis, lane:r.lane, lo:pos, hi:a-1}); pos = Math.max(pos, b+1); });
+    if(r.hi-pos > 2) SEGS.push({axis:r.axis, lane:r.lane, lo:pos, hi:r.hi}); });
+  // 路面
+  const mat = soloMat(new THREE.MeshLambertMaterial({color:0xE3E6E9}));
+  SEGS.forEach(s=>{ const len = s.hi-s.lo, c = (s.lo+s.hi)/2;
+    const g = s.axis==="z" ? new THREE.PlaneGeometry(2.6, len) : new THREE.PlaneGeometry(len, 2.6);
+    const p = new THREE.Mesh(g, mat); p.rotation.x = -Math.PI/2;
+    if(s.axis==="z") p.position.set(s.lane, 0.04, c); else p.position.set(c, 0.04, s.lane); solo.add(p); });
+  // 橋
+  const deckM = soloMat(new THREE.MeshLambertMaterial({color:0xC9CED4})), railM = soloMat(new THREE.MeshLambertMaterial({color:0x8E97A3})),
+        pierM = soloMat(new THREE.MeshLambertMaterial({color:0xB5BCC4})), H = BRIDGE_H, ang = Math.atan2(H, RAMP), rl = Math.hypot(H, RAMP);
+  const add = (geo, mm, along, lane, y, axis, rot) => { const o = new THREE.Mesh(geo, mm);
+    if(axis==="z"){ o.position.set(lane, y, along); o.rotation.x = rot; } else { o.position.set(along, y, lane); o.rotation.z = rot; }
+    solo.add(o); };
+  const box = (axis, len, w, h) => axis==="z" ? new THREE.BoxGeometry(w,h,len) : new THREE.BoxGeometry(len,h,w);
+  BR.forEach(({axis,lane,a,b})=>{ const len = b-a, c = (a+b)/2;
+    add(box(axis,len,3.4,0.22), deckM, c, lane, H-0.11, axis, 0);                                   // 橋面
+    for(const s of [-1.62,1.62]){ const r = new THREE.Mesh(box(axis,len,0.1,0.28), railM);           // 欄杆
+      if(axis==="z") r.position.set(lane+s, H+0.14, c); else r.position.set(c, H+0.14, lane+s); solo.add(r); }
+    const up = axis==="z" ? -ang : ang;                                                              // 兩端引道
+    add(box(axis,rl,3.4,0.14), deckM, a-RAMP/2, lane, H/2-0.04, axis, up);
+    add(box(axis,rl,3.4,0.14), deckM, b+RAMP/2, lane, H/2-0.04, axis, -up);
+    const np = Math.max(1, Math.round(len/6));                                                       // 橋墩
+    for(let k=1;k<=np;k++){ const t = a + len*k/(np+1), p = new THREE.Mesh(new THREE.CylinderGeometry(0.22,0.22,H,8), pierM);
+      if(axis==="z") p.position.set(lane, H/2-0.1, t); else p.position.set(t, H/2-0.1, lane); solo.add(p); } });
+}
+const bridgeY = (axis, lane, t) => { for(const r of BR){ if(r.axis!==axis || r.lane!==lane) continue;
+    if(t>=r.a && t<=r.b) return BRIDGE_H;
+    if(t>r.a-RAMP && t<r.a) return BRIDGE_H*(t-(r.a-RAMP))/RAMP;
+    if(t>r.b && t<r.b+RAMP) return BRIDGE_H*(r.b+RAMP-t)/RAMP; }
+  return 0; };
 // 街廓
 { const NB = 900, g = new THREE.BoxGeometry(1,1,1); g.translate(0,0.5,0);
   const im = new THREE.InstancedMesh(g, soloMat(new THREE.MeshLambertMaterial({color:0xffffff})), NB);
@@ -510,19 +556,49 @@ const clouds = [];
     for(let j=0;j<n;j++){ const s = new THREE.Mesh(new THREE.IcosahedronGeometry(1,1), mat); s.scale.set(5+rnd()*5, 2+rnd()*1.6, 4+rnd()*4); s.position.set(j*5 - n*2.5 + rnd()*2, rnd()*1.5, (rnd()-.5)*4); c.add(s); }
     c.position.set(XL + rnd()*(XR-XL), 34 + rnd()*22, CZ - 40 - rnd()*130); c.userData.v = 0.6 + rnd()*0.9; solo.add(c); clouds.push(c); } }
 // 車流：小車沿著大街來回
-const NCAR = 70, carIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.7,0.45,1.3), soloMat(new THREE.MeshLambertMaterial({color:0xffffff})), NCAR);
-const carCols = [0xFFFFFF,0xE9ECEF,0x9AA3AD,0xE6B800,0xD9541E,0x0B6BBF].map(c=>new THREE.Color(c));
-const carsBg = Array.from({length:NCAR}, (_,i)=>{ const alongX = i%4===0; carIM.setColorAt(i, carCols[i%carCols.length]);
-  return {alongX, lane: alongX ? ROADZ[i%ROADZ.length] : ROADX[i%ROADX.length], s: rnd(), v: (0.012 + rnd()*0.02)*(rnd()<.5?1:-1)}; });
-carIM.frustumCulled = false; solo.add(carIM);
+// 小車由幾個部件組成：車身（各車不同色）、車頂、車窗、輪胎、車燈；公車和計程車用同樣的部件放大或換色
+function mergeG(parts){   // parts: [geometry, x, y, z]，合併成一個幾何，讓每種材質只畫一次
+  const pos = [], nor = [];
+  parts.forEach(([geo,x,y,z])=>{ const g = geo.index ? geo.toNonIndexed() : geo.clone(); g.translate(x,y,z);
+    pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); });
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.Float32BufferAttribute(pos,3)); out.setAttribute("normal", new THREE.Float32BufferAttribute(nor,3));
+  return out;
+}
+const NCAR = 80, BX = (w,h,d) => new THREE.BoxGeometry(w,h,d);
+const tyre = new THREE.CylinderGeometry(0.12,0.12,0.08,10); tyre.rotateZ(Math.PI/2);
+const carParts = {
+  paint: mergeG([[BX(0.72,0.24,1.36),0,0.26,0], [BX(0.6,0.05,0.62),0,0.62,-0.06]]),                 // 下車身＋車頂
+  glass: mergeG([[BX(0.62,0.22,0.66),0,0.48,-0.06], ...[-0.36,0.36].flatMap(x=>[[tyre,x,0.13,0.42],[tyre,x,0.13,-0.42]])]),
+  lamp:  mergeG([[BX(0.12,0.06,0.02),-0.24,0.3,0.685],[BX(0.12,0.06,0.02),0.24,0.3,0.685]]),
+  tail:  mergeG([[BX(0.12,0.06,0.02),-0.24,0.3,-0.685],[BX(0.12,0.06,0.02),0.24,0.3,-0.685]]) };
+const carIM = new THREE.InstancedMesh(carParts.paint, soloMat(new THREE.MeshLambertMaterial({color:0xffffff})), NCAR);
+const carSub = [ new THREE.InstancedMesh(carParts.glass, soloMat(new THREE.MeshLambertMaterial({color:0x2A3139})), NCAR),
+                 new THREE.InstancedMesh(carParts.lamp, soloMat(new THREE.MeshBasicMaterial({color:0xFFF4D6})), NCAR),
+                 new THREE.InstancedMesh(carParts.tail, soloMat(new THREE.MeshBasicMaterial({color:0xE0322B})), NCAR) ];
+const carCols = [0xFFFFFF,0xE9ECEF,0x9AA3AD,0x5B6470,0xD9541E,0x0B6BBF,0xFFFFFF,0x2F3A46].map(c=>new THREE.Color(c));
+const KIND = { car:[1,1,1], taxi:[1,1,1], bus:[1.25,1.55,2.7] };
+const segPick = SEGS.filter(s=>s.hi-s.lo > 10), segW = segPick.map(s=>s.hi-s.lo), segSum = segW.reduce((a,b)=>a+b,0);
+const carsBg = Array.from({length:NCAR}, (_,i)=>{
+  const kind = i%9===0 ? "bus" : i%5===0 ? "taxi" : "car";
+  carIM.setColorAt(i, kind==="taxi" ? new THREE.Color(0xF2C200) : kind==="bus" ? new THREE.Color(0x2E8B57) : carCols[i%carCols.length]);
+  let u = rnd()*segSum, k = 0; while(k < segPick.length-1 && u > segW[k]){ u -= segW[k]; k++; }   // 路段越長，分到的車越多
+  const seg = segPick[k];
+  return {seg, kind, t: seg.lo + rnd()*(seg.hi-seg.lo), v: (3.6 + rnd()*6)*(kind==="bus"?0.6:1)*(rnd()<.5?1:-1)}; });
+[carIM, ...carSub].forEach(m=>{ m.frustumCulled = false; solo.add(m); });
 function drawCity(dt){
   if(!solo.visible) return;
   clouds.forEach(c=>{ c.position.x += c.userData.v*dt; if(c.position.x > XR+30) c.position.x = XL-30; });
-  carsBg.forEach((c,i)=>{ c.s = ((c.s + c.v*dt) % 1 + 1) % 1; const side = c.v>0 ? 0.6 : -0.6;
-    if(c.alongX){ DUMMY.position.set(XL + c.s*(XR-XL), 0.25, c.lane + side); DUMMY.rotation.y = Math.PI/2; }
-    else { DUMMY.position.set(c.lane + side, 0.25, ZF + c.s*(ZN-ZF)); DUMMY.rotation.y = 0; }
-    DUMMY.updateMatrix(); carIM.setMatrixAt(i, DUMMY.matrix); });
-  DUMMY.rotation.set(0,0,0); carIM.instanceMatrix.needsUpdate = true;
+  carsBg.forEach((c,i)=>{ const S = c.seg;
+    c.t += c.v*dt;                                                       // 到路底就迴轉，換到對向車道
+    if(c.t > S.hi){ c.t = 2*S.hi - c.t; c.v = -c.v; } else if(c.t < S.lo){ c.t = 2*S.lo - c.t; c.v = -c.v; }
+    const side = c.v>0 ? 0.6 : -0.6, fwd = c.v>0 ? 0 : Math.PI, y = bridgeY(S.axis, S.lane, c.t);
+    if(S.axis==="x"){ DUMMY.position.set(c.t, y, S.lane + side); DUMMY.rotation.y = Math.PI/2 + fwd; }
+    else { DUMMY.position.set(S.lane + side, y, c.t); DUMMY.rotation.y = fwd; }
+    DUMMY.scale.set(...KIND[c.kind]); DUMMY.updateMatrix();
+    carIM.setMatrixAt(i, DUMMY.matrix); carSub.forEach(m=>m.setMatrixAt(i, DUMMY.matrix)); });
+  DUMMY.rotation.set(0,0,0); DUMMY.scale.set(1,1,1);
+  carIM.instanceMatrix.needsUpdate = true; carSub.forEach(m=>m.instanceMatrix.needsUpdate = true);
 }
 
 /* ---------- 動畫：目前站的波紋、沿線流動的人潮光點 ---------- */
@@ -556,17 +632,39 @@ function setMorph(e){
   SI.forEach(ci=>stMk[ci].position.copy(tour.mp[tour.pi[ci]]));
 }
 
-// 主角列車：三節車廂，各自貼著軌道
+// 主角列車：三節車廂，各自貼著軌道（車身、車窗、車門、空調、轉向架、車頭燈）
 const hero = new THREE.Group(); scene.add(hero);
 const cars = [];
-const carBody = new THREE.BoxGeometry(0.66,0.6,1.5), carWin = new THREE.BoxGeometry(0.68,0.2,1.24), carStripe = new THREE.BoxGeometry(0.68,0.1,1.52);
 const winMat = new THREE.MeshLambertMaterial({color:0x22272D}), stripeMat = new THREE.MeshLambertMaterial({color:0xD90F33});
+const TM = {
+  body: new THREE.MeshLambertMaterial({color:0xF7F7F4}), roof: new THREE.MeshLambertMaterial({color:0xD8DCE1}),
+  door: new THREE.MeshLambertMaterial({color:0xC3C9D0}), under: new THREE.MeshLambertMaterial({color:0x3A4048}),
+  wheel: new THREE.MeshLambertMaterial({color:0x22262B}), head: new THREE.MeshBasicMaterial({color:0xFFF4D6}),
+  tail: new THREE.MeshBasicMaterial({color:0xE0322B}), sign: new THREE.MeshBasicMaterial({color:0xFFB23F}) };
+const B = (w,h,d) => new THREE.BoxGeometry(w,h,d);
+const TG = { body:B(0.66,0.5,1.5), skirt:B(0.6,0.1,1.42), roof:B(0.56,0.06,1.38), ac:B(0.34,0.08,0.42),
+  band:B(0.672,0.18,1.24), mull:B(0.678,0.18,0.035), door:B(0.676,0.4,0.2), doorWin:B(0.682,0.15,0.12),
+  stripe:B(0.676,0.055,1.52), bogie:B(0.46,0.1,0.38), gang:B(0.48,0.4,0.14),
+  wind:B(0.54,0.2,0.04), nose:B(0.6,0.055,0.03), lamp:B(0.1,0.05,0.03), sign:B(0.3,0.05,0.03) };
+const wheelG = new THREE.CylinderGeometry(0.085,0.085,0.05,12); wheelG.rotateZ(Math.PI/2);
+const put = (g,geo,m,x,y,z) => { const o = new THREE.Mesh(geo,m); o.position.set(x,y,z); g.add(o); return o; };
 for(let i=0;i<3;i++){
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(carBody, new THREE.MeshLambertMaterial({color:0xF7F7F4})));
-  const w = new THREE.Mesh(carWin, winMat); w.position.y = 0.1; g.add(w);
-  const s = new THREE.Mesh(carStripe, stripeMat); s.position.y = -0.14; g.add(s);
-  if(i===0){ const f=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.3,0.05), new THREE.MeshBasicMaterial({color:0x1A1D21})); f.position.set(0,0.02,0.77); g.add(f); }
+  put(g,TG.body,TM.body,0,0.03,0);
+  put(g,TG.skirt,TM.under,0,-0.26,0);
+  put(g,TG.roof,TM.roof,0,0.31,0);
+  put(g,TG.ac,TM.roof,0,0.38,0.12);
+  put(g,TG.band,winMat,0,0.12,0);
+  for(const z of [-0.58,0,0.58]) put(g,TG.mull,TM.body,0,0.12,z);           // 窗與窗之間的窗框
+  for(const z of [-0.36,0.36]){ put(g,TG.door,TM.door,0,0.01,z); put(g,TG.doorWin,winMat,0,0.1,z); }
+  put(g,TG.stripe,stripeMat,0,-0.13,0);                                      // 路線色腰帶
+  for(const z of [-0.48,0.48]){ put(g,TG.bogie,TM.under,0,-0.35,z);
+    for(const x of [-0.25,0.25]) for(const dz of [-0.12,0.12]) put(g,wheelG,TM.wheel,x,-0.36,z+dz); }
+  if(i<2) put(g,TG.gang,TM.under,0,0.02,-0.8);                               // 車廂之間的連通道
+  if(i===0){ put(g,TG.wind,winMat,0,0.11,0.76); put(g,TG.nose,stripeMat,0,-0.13,0.765);
+    put(g,TG.sign,TM.sign,0,0.25,0.765);
+    for(const x of [-0.2,0.2]) put(g,TG.lamp,TM.head,x,-0.05,0.765); }
+  if(i===2){ put(g,TG.wind,winMat,0,0.11,-0.76); for(const x of [-0.2,0.2]) put(g,TG.lamp,TM.tail,x,-0.05,-0.765); }
   hero.add(g); cars.push(g);
 }
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
@@ -574,8 +672,17 @@ let heroS = 0, heroDir = 1;
 function placeHero(s){
   for(let i=0;i<3;i++){
     const si = s - heroDir*i*1.6;
-    const lo = arcPoint(tour.mp,tour.cum,tour.L,si,tmpA,null);
-    arcPoint(tour.mp,tour.cum,tour.L,si+heroDir*0.3,tmpB,null);
+    let lo;
+    if(si < 0.3 || si > tour.L-0.3){   // 超出路線兩端：沿端點的方向往外延伸，車廂才不會擠在同一點
+      const e = si < 0.3 ? 0 : tour.L, inward = si < 0.3 ? 1 : -1;
+      lo = arcPoint(tour.mp,tour.cum,tour.L,e,tmpA,null);
+      arcPoint(tour.mp,tour.cum,tour.L,e+inward*0.5,tmpB,null);
+      const k = tmpB.sub(tmpA).normalize(), off = (si - e)*inward;          // off<0：在端點外面
+      tmpA.addScaledVector(k, off); tmpB.copy(tmpA).addScaledVector(k, inward*heroDir*0.3);
+    } else {
+      lo = arcPoint(tour.mp,tour.cum,tour.L,si,tmpA,null);
+      arcPoint(tour.mp,tour.cum,tour.L,si+heroDir*0.3,tmpB,null);
+    }
     cars[i].position.set(tmpA.x, tmpA.y+0.62, tmpA.z);
     cars[i].lookAt(tmpB.x, tmpB.y+0.62, tmpB.z);
     if(i===0) stripeMat.color.set(lcOf(CH[tour.seg[lo]]));
@@ -810,7 +917,6 @@ setMorph(0);
 setPillars(CH[0].pil);
 look.set(CX,SY,CZ);
 camera.position.set(CX+20, 70, CZ+95); camera.lookAt(look);
-renderPanel();
 $("load").remove();
 requestAnimationFrame(frame);
 })();
