@@ -15,6 +15,7 @@
 | Task | 內容 | 負責人 | 檔案範圍 | 狀態 |
 |---|---|---|---|---|
 | 0 | 環境與資料（含 2023） | Claude | `src/v2/download_months.py`、`src/v2/train_tabular.py`、`requirements.txt` | 進行中 |
+| 0b | 預測時點改為前一晚 22:00（期中提案） | Claude | `src/v2/dataset.py`、`tests/research/test_cutoff.py` | 未開始（等 Task 2 重現通過） |
 | 1 | 巢狀留一颱風（含卡努）＋群收縮 | Claude | `src/v2/typhoon_nested.py`、`src/v2/typhoon_v2.py`、`tests/test_typhoon_nested.py` | 第一版完成（不含 2023） |
 | 2 | 期間切分與 M0–M4 | Claude | `src/research/{folds,models,run_walkforward}.py`、`tests/research/` | 未開始 |
 | 2b | 最佳模型改善特徵（基準雨量、近期趨勢、去年同節日） | Claude | `src/v2/dataset.py`（只新增欄位）、`src/v2/common.py`、`src/research/features.py`、`tests/research/test_features.py` | 未開始 |
@@ -45,7 +46,8 @@
 
 - 研究問題維持原始提案的 RQ1–RQ3，不自行新增。需要額外分析時寫成「補充分析」，並註明支援哪個 RQ。
 - 研究聚焦颱風、特殊日與地緣（空間相依）。場館活動偏離主題，不擴充、不另做研究，只沿用 v2 既有特徵。
-- RQ3 的車站類別沿用原始提案的三類（通勤、轉乘、觀光），用客觀規則定義。
+- RQ3 的車站類別沿用原始提案的三類（通勤、轉乘、觀光），用客觀規則定義；模型內部用 K-means 5 群。
+- 預測時點沿用期中提案：前一晚 22:00。
 
 ## 已知限制
 
