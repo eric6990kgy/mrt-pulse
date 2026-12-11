@@ -1,0 +1,49 @@
+# HANDOFF
+
+## 預設實作方式（2026-12-10 使用者選定）
+
+- Claude（Opus 5.5，medium）自行實作。
+- Codex 審查程式碼（`codex exec review`，唯讀），審查結果寫在本檔，由 Claude 修正並重測。
+- 規劃階段用 high，規劃完成後切 medium（使用者指示）。
+
+## 目前工作
+
+- 分支：`review/typhoon-nested-loto`（從 `review/tnzan-notes` 開出）
+- 規格：`docs/superpowers/specs/2026-12-10-datamining-research-design.md`（已核可）
+- 計畫：`docs/superpowers/plans/2026-12-10-datamining-research.md`
+
+| Task | 內容 | 負責人 | 檔案範圍 | 狀態 |
+|---|---|---|---|---|
+| 0 | 環境與資料（含 2023） | Claude | `src/v2/download_months.py`、`src/v2/train_tabular.py`、`requirements.txt` | 進行中 |
+| 1 | 巢狀留一颱風（含卡努）＋群收縮 | Claude | `src/v2/typhoon_nested.py`、`src/v2/typhoon_v2.py`、`tests/test_typhoon_nested.py` | 第一版完成（不含 2023） |
+| 2 | 期間切分與 M0–M4 | Claude | `src/research/{folds,models,run_walkforward}.py`、`tests/research/` | 未開始 |
+| 3 | M5 分層分解與 RQ4 | Claude | `src/research/network.py`、`tests/research/test_network.py` | 未開始 |
+| 4 | M6 NNLS 堆疊 | Claude | `src/research/stacking.py`、`tests/research/test_stacking.py` | 未開始 |
+| 5 | 評估、檢定、解釋 | Claude | `src/research/{stats,analyze}.py`、`tests/research/test_stats.py` | 未開始 |
+| 6 | 相關研究（Gemini 深度研究） | Claude | `docs/research/related_work.md` | 未開始 |
+| 7 | 論文與交件 | Claude | `src/research/build_report.py`、`docs/research/`、`README.md`（一行） | 未開始 |
+
+所有 Task 的審查方都是 Codex。
+
+## 環境
+
+- Python 3.14.4。安裝套件用 `python -m pip`（`pip.exe` 被擋）。
+- 必要套件：pandas、numpy、xgboost、lightgbm、scikit-learn、scipy、matplotlib；statsmodels 可選。
+  - catboost 不是必要套件。
+- Python 3.13 以上的 urllib 不接受 data.taipei 的憑證（格式檢查較嚴），所以下載清單改用 `requests`。
+- 大型中間檔不在 repo 裡：`data/processed/*.pkl`、`monthly_hist/`、`results/**/*.pkl`。重建方式見 README。
+
+## 驗證證據
+
+- 2026-12-10，`python -m pytest tests -q` → 5 passed（提交 e2aa242）。
+- 回歸檢查：用 `typhoon_v2.py` 重構前的程式在同一份資料（不含 2023）上跑，8 種做法的數字和重構後完全一致。
+  - 這個比對方法已確認抓得到差異：和含卡努的舊結果比，出現 8 個不一致。
+
+## 已知限制
+
+- 2026 年 11 月的 OD 資料在 2026-12-10 尚未公布，乾淨測試要等公布後再跑。
+- 巢狀留一颱風的第一版（不含 2023）：2024–26 誤差 64.4%，原本的做法是 39.0%。正式數字要等含卡努的版本。
+
+## Codex 審查紀錄
+
+（尚無）

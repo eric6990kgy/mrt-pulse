@@ -1,0 +1,138 @@
+# 實作計畫：資料採掘研究（M0–M6、論文式報告）
+
+> 規格：`docs/superpowers/specs/2026-12-10-datamining-research-design.md`（已核可）
+> **執行方式**：Claude（Opus 5.5，medium）自行實作；每個 Task 完成後由 Codex 審查程式碼（`codex exec review`，唯讀）。
+> 審查結果寫進 `HANDOFF.md`，由 Claude 修正並重測。
+> 分支：`review/typhoon-nested-loto`（已有巢狀留一颱風的第一版，提交 e2aa242）
+> **TDD**：每個行為一個測試，先看到紅燈再寫實作。新程式碼的測試放在 `tests/research/`；局部循環只跑當前測試檔，Task 收尾跑全套。
+
+## 目標
+
+用 CRISP-DM 流程與嚴謹的時序驗證，回答 RQ1–RQ4，產出論文式報告 `docs/research/paper.md`。報告裡的每個數字都能用附錄指令重現。
+
+## 架構
+
+```
+src/research/            新研究程式（v2 程式只做最小改動）
+  folds.py               F0–F3、MAIN 的切分與防洩漏檢查
+  models.py              M0–M5 的訓練與預測（共用 v2 特徵與 xgb_l1w 設定）
+  network.py             全網每日總量模型與由上而下調和（M5）、神諭總量拆解（RQ4）
+  stacking.py            NNLS 堆疊（M6）
+  stats.py               DM 檢定（Newey–West）、週區塊 bootstrap、MASE
+  run_walkforward.py     執行全部模型 × 全部期間 → results/research/
+  analyze.py             依日子類型、車站群、消融、SHAP、敏感度 → results/research/*.json
+  build_report.py        從結果 JSON 產生論文表格與圖（docs/research/fig/）
+tests/research/          對應測試（合成資料）
+results/research/        指標 JSON（提交）；逐列預測 *.pkl（不提交）
+docs/research/paper.md   論文本文
+```
+
+資料流：`model_table_allwx.pkl`（含 2023）→ `run_walkforward.py`（每期每模型的預測）→ `stacking.py` → `analyze.py` → `build_report.py` → `paper.md`
+
+## Task 0：環境與資料（負責：Claude）
+
+檔案範圍：`src/v2/download_months.py`、`src/v2/train_tabular.py`（catboost 改成延遲匯入）、`requirements.txt`、`HANDOFF.md`
+
+1. 下載腳本讀清單改用 `requests`（Python 3.14 的 urllib 不接受 data.taipei 憑證）→ 用真實下載驗證。
+2. 下載 2023 年 12 個月 → `data/processed/monthly_hist/`。
+3. `train_tabular.py`：catboost 改成在 `name == "cat"` 時才匯入。
+   - 先寫測試：沒裝 catboost 時，`import train_tabular` 不會失敗。
+4. 重建 `model_table_allwx.pkl`（含 2023）。
+   - 驗收：日期 2023-01-01 到 2026-10-31，有卡努的列，沒有「no 2023 data」警告。
+5. `requirements.txt` 固定實際版本（REVIEW 第四優先）。
+
+## Task 1：巢狀留一颱風（含卡努）＋經驗貝氏車站係數（負責：Claude）
+
+檔案範圍：`src/v2/typhoon_nested.py`、`src/v2/typhoon_v2.py`、`tests/test_typhoon_nested.py`
+
+1. 用含 2023 的資料表重跑 `typhoon_nested.py`，得到正式數字，並與不含 2023 的結果對照。
+2. 新增候選做法「全天雨量＋時段形狀＋**依車站群收縮**的車站係數」，讓巢狀內層一起挑選。
+   - 測試（紅→綠）：某群只有一站時，該站係數收縮到群平均；樣本多時接近自己的值。
+3. 結果寫入 `results/v2/typhoon_nested_loto.json`，勾選 REVIEW_NOTES 的對應待辦。
+
+## Task 2：期間切分與 M0–M4（負責：Claude）
+
+檔案範圍：`src/research/folds.py`、`models.py`、`run_walkforward.py`、`tests/research/test_folds.py`、`test_models.py`
+
+各個行為依序做紅→綠：
+1. `folds.py`：F0（訓練 ≤2023-12-31，測試 2024-01..06）、F1–F3、MAIN。
+   - 測試：每期訓練最後一天 < 測試第一天；`has_hist` 篩選只套用在訓練集。
+2. M2 Ridge：特徵為 log 基準、日曆、雨量、車站類別 × 日子類型的交互項（稀疏 one-hot）。
+   - 目標是 log(實際 / 基準)。
+   - 測試：合成資料上能學回已知的比例；預測不為負。
+3. M3 LightGBM：L1 目標＋相同的規模權重。
+   - 調參預算與 XGBoost 相同（5 組設定，只在 F2 開發期挑）。
+   - 測試：合成資料上權重確實影響結果（加權後大站的誤差變小）。
+4. M0、M1、M4：沿用 v2 的 `base_pred` 與 `fit_predict("xgb_l1w")`。
+   - 冷啟動規則與 v2 相同。
+5. 颱風停班列：所有模型都改用颱風模組（只用切點以前的颱風訓練），公平比較。
+6. 執行全部 5 期 × M0–M4（背景，約 2–3 小時）→ `results/research/pred_{fold}.pkl`、`metrics_{fold}.json`。
+   - 驗收：M4 在 F1–MAIN 的數字與 `walkforward_final.json` 相差 0.05 個百分點以內（重現性檢查）。
+
+## Task 3：M5 分層分解與 RQ4 拆解（負責：Claude）
+
+檔案範圍：`src/research/network.py`、`tests/research/test_network.py`
+
+1. 由上而下調和：給定站×時預測與全網總量，按比例縮放。
+   - 測試：縮放後每天的總和等於目標總量；各站比例不變。
+2. 全網每日模型：每天一筆，目標是 log(全網實際 / 全網基準)，特徵為日子類型、連假、雨量、颱風、活動數。
+   - 模型用 Ridge 與小型 GBM，在期內挑。
+   - 測試：合成資料學回已知比例；只用切點前的日子訓練。
+3. 神諭總量拆解：把預測縮放到實際總量後重算誤差。
+   - 測試：神諭縮放後，全網每日誤差為 0。
+4. 執行 M5 與 RQ4 表 → `results/research/rq4.json`。
+
+## Task 4：M6 NNLS 堆疊（負責：Claude）
+
+檔案範圍：`src/research/stacking.py`、`tests/research/test_stacking.py`
+
+1. NNLS 權重：非負、總和為 1。
+   - 測試：已知最佳組合的合成資料能學回權重；權重不會出現負數。
+2. 時序堆疊：第 k 期的權重只用第 k 期以前各期的樣本外預測。
+   - 測試：用來學權重的日期全部早於該期測試的第一天。
+3. 執行 → 各期權重與 M6 指標。
+
+## Task 5：評估、檢定、解釋（負責：Claude）
+
+檔案範圍：`src/research/stats.py`、`analyze.py`、`tests/research/test_stats.py`
+
+1. DM 檢定（Newey–West，延遲 7 天）。
+   - 測試：同一序列 d=0 時 t≈0；已知平移時檢定顯著。
+   - 若有 statsmodels，比對它的 HAC 結果。
+2. 週區塊 bootstrap（固定種子）。
+   - 測試：同種子結果相同；區塊不會切開同一週。
+3. MASE、依日子類型與車站群（K-means 5 群）拆開的 WAPE、敏感度表（拿掉場館站、拿掉最大 1% 與 5% 的站日）。
+4. 消融實驗跨 F1–MAIN（歷史 → +節日 → +天氣 → +活動）。
+5. SHAP（XGBoost `pred_contribs`，每期抽樣 20 萬列）跨四期。
+6. 特徵取得時間審查表（文件，不寫程式）。
+
+## Task 6：相關研究（負責：Claude；使用者授權用瀏覽器裡的 Gemini 深度研究）
+
+檔案範圍：`docs/research/related_work.md`
+
+1. 用 Gemini 深度研究整理五個主題：
+   - 軌道運輸需求預測
+   - 極端天氣與事件的衝擊
+   - 階層式預測與調和
+   - 時序交叉驗證與 DM 檢定
+   - 小樣本事件建模
+2. 每篇引用都要逐一核對出處（DOI 或出版頁），沒核對到的不放。
+   - 查詢只寫公開主題，不放專案內部數據或個人資料。
+
+## Task 7：論文與交件（負責：Claude）
+
+檔案範圍：`src/research/build_report.py`、`docs/research/`、`README.md`（只加一行連結）、`HANDOFF.md`
+
+1. `build_report.py` 從結果 JSON 產生表格（Markdown）與圖（PNG）。
+   - 測試：表格裡的數字與 JSON 相同。
+2. 撰寫 `paper.md`（規格第 6 節的架構）。
+   - 附錄：重現指令、套件版本、種子、資料檢查碼、訓練時間。
+3. 凍結設定：記錄設定雜湊值與 2026/11 的重跑指令。
+4. 全套測試、Codex 審查、更新 `HANDOFF.md`。
+5. 依 `finishing-a-development-branch` 列出三個收尾選項，等使用者選。
+
+## 風險與停損
+
+- 單一期間訓練超過 60 分鐘，或記憶體不足：減少 XGBoost 回合數並記錄。不靜默改設定。
+- M4 重現差距超過 0.05 個百分點：先查原因，用 `systematic-debugging` 的原則找出差異來源，再繼續。
+- 2026 已被看過多次：所有「採用或不採用」的決定只看 F1–F3。
