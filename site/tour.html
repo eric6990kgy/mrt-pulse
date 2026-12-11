@@ -396,17 +396,37 @@ tour.sp = tour.pts.map((p,k)=>{
 });
 tour.mp = tour.sp.map(v=>v.clone());   // 目前畫出來的位置（直線 → 真實路線之間）
 
-// 各段軌道，顏色＝要開往的那一章
+// 各段軌道：高架箱型梁（路線色＝要開往的那一章）＋灰色道床＋兩條鋼軌
+// 斷面沿著路線掃過去；側向量固定取水平方向，彎道時不會扭轉
+const GIRDER = [[-0.6,0.1],[0.6,0.1],[0.6,-0.25],[-0.6,-0.25]];                 // [橫向, 高度]，封閉
+const DECK = [[-0.52,0.14],[0.52,0.14],[0.52,0.1],[-0.52,0.1]];
+const RAIL = s => [[s-0.035,0.19],[s+0.035,0.19],[s+0.035,0.14],[s-0.035,0.14]];
+function sweep(samples, profiles){
+  const pos = [], side = new THREE.Vector3(), tan = new THREE.Vector3(), n = samples.length;
+  const ring = samples.map((p,i)=>{ tan.subVectors(samples[Math.min(n-1,i+1)], samples[Math.max(0,i-1)]).setY(0);
+    if(tan.lengthSq()<1e-9) tan.set(1,0,0); tan.normalize(); side.set(tan.z,0,-tan.x);
+    return profiles.map(pr=>pr.map(([s,u])=>new THREE.Vector3(p.x+side.x*s, p.y+u, p.z+side.z*s))); });
+  const quad = (a,b,c,d) => pos.push(a.x,a.y,a.z, b.x,b.y,b.z, c.x,c.y,c.z, a.x,a.y,a.z, c.x,c.y,c.z, d.x,d.y,d.z);
+  profiles.forEach((pr,k)=>{ const m = pr.length;
+    for(let i=0;i<n-1;i++) for(let j=0;j<m;j++){ const j2 = (j+1)%m; quad(ring[i][k][j], ring[i+1][k][j], ring[i+1][k][j2], ring[i][k][j2]); }
+    for(const [i, flip] of [[0,true],[n-1,false]]){ const r = ring[i][k];                    // 兩端封口
+      flip ? quad(r[3],r[2],r[1],r[0]) : quad(r[0],r[1],r[2],r[3]); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos,3)); g.computeVertexNormals(); return g;
+}
 const segMesh = {}, segMats = [];
+const deckMat = new THREE.MeshLambertMaterial({color:0xD5DADF, transparent:true, side:THREE.DoubleSide}), railMat = new THREE.MeshLambertMaterial({color:0x59616B, transparent:true, side:THREE.DoubleSide});
+segMats.push(deckMat, railMat);
 SI.slice(1).forEach(ci=>{
-  const m = new THREE.MeshLambertMaterial({color:lcOf(CH[ci]), emissive:lcOf(CH[ci]), emissiveIntensity:0.25, transparent:true});
-  segMats.push(m); segMesh[ci] = new THREE.Mesh(new THREE.BufferGeometry(), m); scene.add(segMesh[ci]);
+  const m = new THREE.MeshLambertMaterial({color:lcOf(CH[ci]), emissive:lcOf(CH[ci]), emissiveIntensity:0.2, transparent:true, side:THREE.DoubleSide});
+  segMats.push(m);
+  segMesh[ci] = [m, deckMat, railMat].map(mm=>{ const o = new THREE.Mesh(new THREE.BufferGeometry(), mm); scene.add(o); return o; });
 });
 function buildTubes(){
   SI.slice(1).forEach((ci,j)=>{
-    const pts = tour.mp.slice(tour.pi[SI[j]], tour.pi[ci]+1), mesh = segMesh[ci];
-    mesh.geometry.dispose();
-    mesh.geometry = pts.length<2 ? new THREE.BufferGeometry() : new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,false,"centripetal"), Math.min(400,Math.max(16,pts.length*3)), 0.42, 10, false);
+    const pts = tour.mp.slice(tour.pi[SI[j]], tour.pi[ci]+1), meshes = segMesh[ci];
+    const smp = pts.length<2 ? null : new THREE.CatmullRomCurve3(pts,false,"centripetal").getSpacedPoints(Math.min(400,Math.max(16,pts.length*3)));
+    [[GIRDER],[DECK],[RAIL(-0.25),RAIL(0.25)]].forEach((profiles,k)=>{ meshes[k].geometry.dispose();
+      meshes[k].geometry = smp ? sweep(smp, profiles) : new THREE.BufferGeometry(); });
   });
 }
 // 只在直線階段出現的東西：頭尾延伸、高架支柱、地面帶
@@ -414,8 +434,11 @@ const solo = new THREE.Group(); scene.add(solo);
 const soloMats = [];
 const soloMat = m => { m.transparent = true; soloMats.push(m); return m; };
 const x0 = SP[SI[0]].x - STEP*0.9, x1 = SP[SI[NSI-1]].x + STEP*0.9;
-function stub(xa,xb,col){ const g=new THREE.CylinderGeometry(0.42,0.42,xb-xa,10); g.rotateZ(Math.PI/2);
-  const m=new THREE.Mesh(g, soloMat(new THREE.MeshLambertMaterial({color:col, emissive:col, emissiveIntensity:0.25}))); m.position.set((xa+xb)/2,SY,CZ); solo.add(m); }
+function stub(xa,xb,col){ const smp = [new THREE.Vector3(xa,SY,CZ), new THREE.Vector3(xb,SY,CZ)];   // 頭尾延伸段，用同樣的箱型梁斷面
+  [[[GIRDER], new THREE.MeshLambertMaterial({color:col, emissive:col, emissiveIntensity:0.2, side:THREE.DoubleSide})],
+   [[DECK], new THREE.MeshLambertMaterial({color:0xD5DADF, side:THREE.DoubleSide})],
+   [[RAIL(-0.25),RAIL(0.25)], new THREE.MeshLambertMaterial({color:0x59616B, side:THREE.DoubleSide})]]
+    .forEach(([pr,m])=>solo.add(new THREE.Mesh(sweep(smp, pr), soloMat(m)))); }
 stub(x0, SP[SI[0]].x, lcOf(CH[0])); stub(SP[SI[NSI-1]].x, x1, COL.k[0]);
 { const strip = new THREE.Mesh(new THREE.PlaneGeometry(x1-x0+10, 7), soloMat(new THREE.MeshLambertMaterial({color:0xF1F3F5})));
   strip.rotation.x = -Math.PI/2; strip.position.set((x0+x1)/2,0.01,CZ); solo.add(strip);
@@ -423,10 +446,39 @@ stub(x0, SP[SI[0]].x, lcOf(CH[0])); stub(SP[SI[NSI-1]].x, x1, COL.k[0]);
   const im = new THREE.InstancedMesh(g, soloMat(new THREE.MeshLambertMaterial({color:0xC3CAD2})), n+1);
   for(let i=0;i<=n;i++){ DUMMY.position.set(x0+i*(x1-x0)/n,0,CZ); DUMMY.scale.set(1,SY-0.3,1); DUMMY.updateMatrix(); im.setMatrixAt(i,DUMMY.matrix); }
   DUMMY.scale.set(1,1,1); solo.add(im); }
-// 章節站：白心、路線色外圈
-const stMk = {};
-{ const ringG = new THREE.CylinderGeometry(1.0,1.0,0.5,28), coreG = new THREE.CylinderGeometry(0.64,0.64,0.56,28), coreMat = new THREE.MeshLambertMaterial({color:0xffffff});
-  SI.forEach(ci=>{ const g=new THREE.Group(); g.add(new THREE.Mesh(ringG, new THREE.MeshLambertMaterial({color:lcOf(CH[ci])}))); g.add(new THREE.Mesh(coreG, coreMat)); scene.add(g); stMk[ci]=g; }); }
+// 章節站：高架車站。軌道梁在站中央包一段白色站體梁（兩端各一道前後路線色），兩側是和車廂地板同高的月台、
+// 玻璃雨棚、柱子，下面是站體樓板和橋墩；車站順著軌道方向轉，展開成真實路網時月台縮小消失，只留站體梁
+const stMk = {}, stPlat = {};
+{ const B3 = (w,h,d) => new THREE.BoxGeometry(w,h,d);
+  const white = new THREE.MeshLambertMaterial({color:0xffffff}), deck = new THREE.MeshLambertMaterial({color:0xEEF0F2}),
+        post = new THREE.MeshLambertMaterial({color:0xB5BCC4}), pier = new THREE.MeshLambertMaterial({color:0xCDD3D9}),
+        yellow = new THREE.MeshBasicMaterial({color:0xF2C200}),
+        glass = new THREE.MeshLambertMaterial({color:0xDCEBF5, transparent:true, opacity:0.32, depthWrite:false});
+  const collarG = B3(1.34,0.41,0.7), bandG = B3(1.38,0.45,0.08);
+  const sideG = B3(0.6,0.1,4.8), floorG = B3(2.66,0.14,4.8), wallG = B3(0.06,0.62,4.84), yellowG = B3(0.05,0.012,4.6),
+        roofG = B3(2.72,0.05,5.0), fzG = B3(2.76,0.08,0.06), fxG = B3(0.06,0.08,5.04), colG = new THREE.CylinderGeometry(0.05,0.05,1.0,8);
+  const pierG = new THREE.CylinderGeometry(0.3,0.36,1,10); pierG.translate(0,-0.5,0);
+  const put = (g, geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x,y,z); g.add(o); return o; };
+  SI.forEach((ci,k)=>{
+    const cin = k>0 ? lcOf(CH[ci]) : lcOf(CH[0]), cout = k<NSI-1 ? lcOf(CH[SI[k+1]]) : COL.k[0];
+    const inM = new THREE.MeshLambertMaterial({color:cin}), outM = new THREE.MeshLambertMaterial({color:cout}), lineM = new THREE.MeshLambertMaterial({color:cin});
+    const g = new THREE.Group(), p = new THREE.Group();
+    put(g, collarG, white, 0,-0.085,0); put(g, bandG, inM, 0,-0.085,-0.35); put(g, bandG, outM, 0,-0.085,0.35);   // 站體梁：顏色在這裡交接
+    put(p, floorG, deck, 0,-0.36,0);                                                          // 站體樓板
+    for(const x of [-0.98,0.98]) put(p, sideG, deck, x,0.27,0);                               // 兩側月台（與車廂地板同高）
+    for(const x of [-1.3,1.3]) put(p, wallG, lineM, x,0.01,0);                                // 路線色外牆
+    for(const x of [-0.72,0.72]) put(p, yellowG, yellow, x,0.326,0);                          // 月台黃線
+    for(const x of [-1.15,1.15]) for(const z of [-2.1,0,2.1]) put(p, colG, post, x,0.82,z);   // 雨棚柱子
+    put(p, roofG, glass, 0,1.34,0);                                                           // 玻璃雨棚（半透明，看得到下面的列車）
+    put(p, fzG, lineM, 0,1.3,2.5); put(p, fzG, lineM, 0,1.3,-2.5); put(p, fxG, lineM, 1.36,1.3,0); put(p, fxG, lineM, -1.36,1.3,0);   // 路線色簷口外框
+    p.userData.pier = put(p, pierG, pier, 0,-0.43,0);                                         // 橋墩，高度在 orientStations 依離地高度調整
+    g.add(p); scene.add(g); stMk[ci] = g; stPlat[ci] = p; }); }
+function orientStations(e){
+  SI.forEach(ci=>{ const i = tour.pi[ci], n = tour.mp.length, a = tour.mp[Math.max(0,i-1)], b = tour.mp[Math.min(n-1,i+1)], g = stMk[ci];
+    g.rotation.y = Math.atan2(b.x-a.x, b.z-a.z);
+    const s = Math.max(0.001, 1-e); stPlat[ci].scale.setScalar(s); stPlat[ci].visible = e < 0.999;
+    const pr = stPlat[ci].userData.pier; pr.scale.y = Math.max(0.01, (g.position.y - 0.43*s)/s); });   // 橋墩剛好落地
+}
 /* ---------- 背景：地面格線、直線兩側的淡色街廓 ---------- */
 { const grid = new THREE.GridHelper(900, 180, 0xD9DEE3, 0xE6E9EC);
   grid.material.transparent = true; grid.material.opacity = 0.55; grid.material.depthWrite = false;
@@ -639,14 +691,14 @@ function drawRipple(t){
     m.material.opacity = Math.pow(1-p, 1.6)*0.6; m.material.color.set(lcOf(c)); });
 }
 const NF = 110;
-const flowIM = new THREE.InstancedMesh(new THREE.SphereGeometry(0.13, 8, 6), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true}), NF);
+const flowIM = new THREE.InstancedMesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true}), NF);
 flowIM.frustumCulled = false; flowIM.renderOrder = 3; scene.add(flowIM);
 const flows = Array.from({length:NF}, ()=>({s:Math.random()*tour.L, v:(0.5+Math.random())*(Math.random()<.5?1:-1), o:(Math.random()-.5)*0.42}));
 function drawFlow(dt){
   for(let i=0;i<NF;i++){ const f = flows[i];
     f.s = ((f.s + f.v*dt*3.2) % tour.L + tour.L) % tour.L;
     arcPoint(tour.mp, tour.cum, tour.L, f.s, tmpA, null);
-    DUMMY.position.set(tmpA.x, tmpA.y + 0.47, tmpA.z + f.o); DUMMY.updateMatrix(); flowIM.setMatrixAt(i, DUMMY.matrix); }
+    DUMMY.position.set(tmpA.x, tmpA.y + 0.24, tmpA.z + f.o); DUMMY.updateMatrix(); flowIM.setMatrixAt(i, DUMMY.matrix); }
   flowIM.instanceMatrix.needsUpdate = true; flowIM.material.opacity = 0.95*(1-rv);
   flowIM.visible = rv < 0.98;
 }
@@ -657,6 +709,7 @@ function setMorph(e){
   tour.mp.forEach((v,k)=>v.lerpVectors(tour.sp[k], tour.pts[k], e));
   buildTubes();
   SI.forEach(ci=>stMk[ci].position.copy(tour.mp[tour.pi[ci]]));
+  orientStations(e);
 }
 
 // 主角列車：三節車廂，各自貼著軌道（車身、車窗、車門、空調、轉向架、車頭燈）
@@ -944,6 +997,7 @@ setMorph(0);
 setPillars(CH[0].pil);
 look.set(CX,SY,CZ);
 camera.position.set(CX+20, 70, CZ+95); camera.lookAt(look);
+renderPanel();
 $("load").remove();
 requestAnimationFrame(frame);
 })();
