@@ -57,7 +57,8 @@ def put_rows(out, cols, hit, values):
 
 def should_skip(res, fold, config, pred_exists):
     """resume only when the fold's predictions AND metrics exist and were made with the same config"""
-    return bool(pred_exists) and res.get(fold, {}).get("config") == config
+    same = res.get(fold, {}).get("config") == config
+    return same and (bool(pred_exists) or bool(config.get("metrics_only")))
 
 
 def check_table(g):
@@ -134,6 +135,7 @@ def main():
     ap.add_argument("--folds", default="F0,F1,F2,F3,MAIN")
     ap.add_argument("--models", default="m0,m1,m2,m3,m4")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--metrics-only", action="store_true", help="do not save per-row predictions (disk space)")
     ap.add_argument("--extra", default="", help="improvement features (Task 2b): rain,trend,holiday")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
@@ -148,6 +150,8 @@ def main():
         ppath = OUT / f"pred_{a.tag}_{f}.pkl"
         extra = [e for e in a.extra.split(",") if e]
         config = {"models": mods, "table": a.table, "extra": extra}
+        if a.metrics_only:
+            config["metrics_only"] = True
         if not a.force and should_skip(res, f, config, ppath.exists()):
             print(f"== {f}: done with the same config, skipped", flush=True)
             continue
@@ -168,7 +172,8 @@ def main():
         out, info, timing = run_fold(fit, sc, cold, feats, f, mods, t_all)
         del fit, sc
         gc.collect()
-        out.to_pickle(ppath)
+        if not a.metrics_only:
+            out.to_pickle(ppath)
         cols = [c for c in mods + ["m4_raw"] if c in out]
         res[f] = {"metrics": evaluate(out, cols), "typhoon": info, "seconds": timing, "features": feats,
                   "config": config}

@@ -84,3 +84,9 @@ def test_run_fold_end_to_end_on_synthetic_data(monkeypatch):
     d = out[out.typhoon_off == 1]
     assert np.allclose(d.m2, d.m4) and np.allclose(d.m3, d.m4)              # same typhoon module for M2-M4
     assert np.isclose(out.loc[cold, "m4"], out.loc[cold, "m1"]).all()
+
+
+def test_metrics_only_runs_resume_without_a_prediction_file():
+    from research.run_walkforward import should_skip
+    cfg = {"models": ["m4"], "table": "t.pkl", "extra": ["rain"], "metrics_only": True}
+    assert should_skip({"F1": {"config": cfg}}, "F1", cfg, pred_exists=False)

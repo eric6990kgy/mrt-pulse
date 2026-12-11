@@ -215,7 +215,6 @@ def main(tag="base", folds=("F0", "F1", "F2", "F3", "MAIN")):
         r["RQ1 檢定"] = {"模型": best_model, "對照": "m1", **rq1_test(df, best_model, "m1"),
                        "M4 對 M1": rq1_test(df, "m4", "m1") if "m4" in df else None}
         r["補充分析A"] = analysis_a(df, [c for c in ("m4", "m5") if c in df])
-        df.to_pickle(OUT / f"pred_{tag}_{f}_analyzed.pkl")
     (OUT / f"analysis_{tag}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     return res
 
