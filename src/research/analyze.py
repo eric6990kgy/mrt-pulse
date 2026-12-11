@@ -206,6 +206,10 @@ def check_run(tag, folds):
             raise ValueError(f"pred_{tag}_{f}.pkl is newer than its metrics: rerun the fold")
 
 
+SPATIAL_GRID = {"dist": [("hops", 1.0, 2), ("hops", 2.0, 2), ("km", 0.8, 3.0), ("km", 1.5, 3.0)],
+                "rho": [0.0, 0.1, 0.25, 0.5]}
+
+
 def main(tag="base", folds=("F0", "F1", "F2", "F3", "MAIN")):
     check_run(tag, folds)
     preds = load_preds(tag, folds)
@@ -223,8 +227,7 @@ def main(tag="base", folds=("F0", "F1", "F2", "F3", "MAIN")):
     # supporting analysis B: spatial lag on M4; each fold's parameters come from the earlier folds only
     order = [f for f in ("F0", "F1", "F2", "F3", "MAIN") if f in preds]
     if all("m4" in preds[f] for f in order):
-        grid = {"dist": [("hops", 1.0, 2), ("hops", 2.0, 2), ("km", 0.8, 3.0), ("km", 1.5, 3.0)],
-                "rho": [0.0, 0.1, 0.25, 0.5]}
+        grid = SPATIAL_GRID
         res["補充分析B 參數（只用更早的期間挑）"] = spatial_time_ordered(preds, order, names, grid)
         H = spatial.hop_matrix(names)
         types = stypes.reindex(names).fillna("通勤站").values
