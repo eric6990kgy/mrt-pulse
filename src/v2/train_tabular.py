@@ -9,7 +9,6 @@ import numpy as np
 import pandas as pd
 import lightgbm as lgb
 import xgboost as xgb
-from catboost import CatBoostRegressor
 
 from common import load, evaluate, save, day_type, OUT, CAT
 
@@ -73,6 +72,7 @@ def fit_predict(name, fit, score, feats):
         p = pr if raw else np.expm1(pr)
         imp = pd.Series(m.get_score(importance_type="gain")).sort_values(ascending=False)
     elif name == "cat":
+        from catboost import CatBoostRegressor     # optional dependency, only for the CatBoost comparison
         X = fit[feats].copy(); Xs = score[feats].copy()
         for c in cats:
             X[c] = X[c].astype(str); Xs[c] = Xs[c].astype(str)

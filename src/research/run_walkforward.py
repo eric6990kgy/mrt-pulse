@@ -1,0 +1,118 @@
+"""Run M0-M4 over the walk-forward folds under one protocol and save predictions + metrics.
+
+  M0 clean 4-week median          M1 day-type baseline (Sunday baseline on off-days)
+  M2 Ridge (one-hot interactions)  M3 LightGBM l1 + volume weights   M4 XGBoost l1 + volume weights (v2 final)
+Rows without history (new stations) fall back to M1 for M2-M4 (v2 cold-start rule). Typhoon day-off rows of
+M2-M4 come from the typhoon module fitted on typhoons before the fold's cut only (research/typhoon_fold.py);
+`m4_raw` keeps XGBoost's own prediction for the reproduction check against results/v2/walkforward_fixed.json.
+
+Usage (repo root): python src/research/run_walkforward.py --table model_table_allwx.pkl --tag base \
+                       --folds F0,F1,F2,F3,MAIN --models m0,m1,m2,m3,m4
+Folds whose prediction file already exists are skipped (resume after a crash); --force reruns them.
+"""
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+from research import OUT, ROOT  # noqa: E402
+from research.folds import FOLDS, split  # noqa: E402
+from research import models  # noqa: E402
+from research.typhoon_fold import fold_typhoon_predict  # noqa: E402
+from common import load, evaluate  # noqa: E402
+import train_tabular as tt  # noqa: E402
+import typhoon_v2 as tv  # noqa: E402
+
+KEEP = ["o", "hour", "date", "n", "dow", "holiday_type", "is_makeup_workday", "typhoon_off", "typhoon_p1",
+        "typhoon_p2", "nye", "st_weekend_ratio", "fc_precip_day", "base_adj", "med4"]
+LEARNED = ("m2", "m3", "m4")
+
+
+def typhoon_rows(g):
+    t = g.loc[g.typhoon_off > 0, [c for c in tv.COLS if c in g.columns]].copy()
+    t["o"] = t.o.astype(str)
+    t["base"] = t.sun4.fillna(t.base_adj).fillna(0)
+    return t
+
+
+def run_fold(g, feats, f, mods, has_hist, t_all):
+    cut = FOLDS[f][0]
+    fit, sc = split(g, f, has_hist)
+    print(f"== {f}: fit {len(fit):,} rows ({fit.date.min().date()}..{cut}), score {len(sc):,}", flush=True)
+    out = sc[[c for c in KEEP if c in sc]].copy()
+    info, timing = {}, {}
+    for m in mods:
+        t0 = time.time()
+        if m == "m0":
+            out[m] = tt.base_pred(sc).values
+        elif m == "m1":
+            out[m] = tt.base_pred(sc, adj=True).values
+        elif m == "m2":
+            out[m] = models.ridge_fit_predict(fit, sc)
+        elif m == "m3":
+            out[m] = models.lgbm_fit_predict(fit, sc, feats)
+        elif m == "m4":
+            out[m], _ = tt.fit_predict("xgb_l1w", fit, sc, feats)
+        timing[m] = round(time.time() - t0)
+        print(f"  {m}: {timing[m]}s", flush=True)
+    cold = ~has_hist.loc[sc.index].values
+    b1 = tt.base_pred(sc, adj=True).values
+    for m in [m for m in LEARNED if m in mods]:
+        out.loc[cold, m] = b1[cold]
+    if "m4" in mods:
+        out["m4_raw"] = out["m4"]
+    ty = sc.typhoon_off.values > 0
+    if ty.any() and any(m in mods for m in LEARNED):
+        names = sorted(set(sc.loc[ty, "typhoon_name"].astype(str)))
+        x, info = fold_typhoon_predict(t_all, cut, names)
+        key = pd.MultiIndex.from_frame(x[["o", "hour", "date"]])
+        pm = pd.Series(x.p.values, index=key)
+        idx = pd.MultiIndex.from_frame(out[["o", "hour", "date"]].astype({"o": str}))
+        hit = idx.isin(key)
+        for m in [m for m in LEARNED if m in mods]:
+            out.loc[hit, m] = pm.reindex(idx[hit]).values
+        info = {"typhoons": names, "rows": int(hit.sum()), **{k: v for k, v in info.items() if k != "inner_scores"},
+                "inner_scores": {k: round(v, 2) for k, v in info["inner_scores"].items()}}
+        print(f"  typhoon module: {names} trained on {info['train']} -> {info['chosen']}", flush=True)
+    return out, info, timing
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--table", default="model_table_allwx.pkl")
+    ap.add_argument("--tag", default="base")
+    ap.add_argument("--folds", default="F0,F1,F2,F3,MAIN")
+    ap.add_argument("--models", default="m0,m1,m2,m3,m4")
+    ap.add_argument("--force", action="store_true")
+    a = ap.parse_args()
+    OUT.mkdir(parents=True, exist_ok=True)
+    tt.XGB_EXTRA.update({"eta": 0.05})          # frozen v2 config (walkforward.py)
+    tt.XGB_ROUNDS = 1500
+    mods = a.models.split(",")
+    g, feats = load(("base", "cal", "wxlite", "event"), table=ROOT / "data" / "processed" / a.table)
+    has_hist = g.med4.notna() | g.mean4.notna()
+    t_all = typhoon_rows(g)
+    print(f"table {a.table}: {g.date.min().date()}..{g.date.max().date()}, {len(feats)} features", flush=True)
+    mpath = OUT / f"metrics_{a.tag}.json"
+    res = json.loads(mpath.read_text(encoding="utf-8")) if mpath.exists() else {}
+    for f in a.folds.split(","):
+        ppath = OUT / f"pred_{a.tag}_{f}.pkl"
+        if ppath.exists() and not a.force:
+            print(f"== {f}: {ppath.name} exists, skipped", flush=True)
+            continue
+        out, info, timing = run_fold(g, feats, f, mods, has_hist, t_all)
+        out.to_pickle(ppath)
+        cols = [c for c in mods + ["m4_raw"] if c in out]
+        res[f] = {"metrics": evaluate(out, cols), "typhoon": info, "seconds": timing, "features": feats}
+        mpath.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        print("  " + "  ".join(f"{c} {res[f]['metrics'][c]['station_hour_wape']}" for c in cols), flush=True)
+
+
+if __name__ == "__main__":
+    main()
