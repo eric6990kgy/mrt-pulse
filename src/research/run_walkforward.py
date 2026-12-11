@@ -66,10 +66,24 @@ def typhoon_rows(g):
     return t
 
 
-def run_fold(g, feats, f, mods, has_hist, t_all):
+GROUPS = ("base", "cal", "wxlite", "event")
+
+
+def slim_table(name):
+    """one-off copy of the table with only the needed columns (smaller to load once per fold)"""
+    src = ROOT / "data" / "processed" / name
+    dst = src.with_name(src.stem + "_slim.pkl")
+    if not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime:
+        g, feats = load(GROUPS, table=src)
+        g.drop(columns=[c for c in g.columns if c not in needed_columns(feats)], inplace=True)
+        g.to_pickle(dst)
+        del g
+        gc.collect()
+    return dst
+
+
+def run_fold(fit, sc, cold, feats, f, mods, t_all):
     cut = FOLDS[f][0]
-    fit, sc = split(g, f, has_hist)
-    print(f"== {f}: fit {len(fit):,} rows ({fit.date.min().date()}..{cut}), score {len(sc):,}", flush=True)
     out = sc[[c for c in KEEP if c in sc]].copy()
     info, timing = {}, {}
     for m in mods:
@@ -86,7 +100,6 @@ def run_fold(g, feats, f, mods, has_hist, t_all):
             out[m], _ = tt.fit_predict("xgb_l1w", fit, sc, feats)
         timing[m] = round(time.time() - t0)
         print(f"  {m}: {timing[m]}s", flush=True)
-    cold = ~has_hist.loc[sc.index].values
     b1 = tt.base_pred(sc, adj=True).values
     for m in [m for m in LEARNED if m in mods]:
         out.loc[cold, m] = b1[cold]
@@ -120,13 +133,8 @@ def main():
     tt.XGB_EXTRA.update({"eta": 0.05})          # frozen v2 config (walkforward.py)
     tt.XGB_ROUNDS = 1500
     mods = a.models.split(",")
-    g, feats = load(("base", "cal", "wxlite", "event"), table=ROOT / "data" / "processed" / a.table)
-    g.drop(columns=[c for c in g.columns if c not in needed_columns(feats)], inplace=True)
-    gc.collect()
-    check_table(g)
-    has_hist = g.med4.notna() | g.mean4.notna()
-    t_all = typhoon_rows(g)
-    print(f"table {a.table}: {g.date.min().date()}..{g.date.max().date()}, {len(feats)} features", flush=True)
+    slim = slim_table(a.table)
+    t_all = None
     mpath = OUT / f"metrics_{a.tag}.json"
     res = json.loads(mpath.read_text(encoding="utf-8")) if mpath.exists() else {}
     for f in a.folds.split(","):
@@ -135,7 +143,20 @@ def main():
         if not a.force and should_skip(res, f, config, ppath.exists()):
             print(f"== {f}: done with the same config, skipped", flush=True)
             continue
-        out, info, timing = run_fold(g, feats, f, mods, has_hist, t_all)
+        # memory (8 GB machine): load the table per fold, keep only this fold's rows, free the rest before training
+        g, feats = load(GROUPS, table=slim)
+        check_table(g)
+        if t_all is None:
+            t_all = typhoon_rows(g)
+        has_hist = g.med4.notna() | g.mean4.notna()
+        fit, sc = split(g, f, has_hist)
+        cold = ~has_hist.loc[sc.index].values
+        print(f"== {f}: table {g.date.min().date()}..{g.date.max().date()}, {len(feats)} features; "
+              f"fit {len(fit):,} rows ({fit.date.min().date()}..{FOLDS[f][0]}), score {len(sc):,}", flush=True)
+        del g, has_hist
+        gc.collect()
+        out, info, timing = run_fold(fit, sc, cold, feats, f, mods, t_all)
+        del fit, sc
         gc.collect()
         out.to_pickle(ppath)
         cols = [c for c in mods + ["m4_raw"] if c in out]
