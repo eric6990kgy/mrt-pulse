@@ -78,8 +78,12 @@ def update_predictions(df, pred_col, base_col, W, names, rho):
     k = df[["date", "hour"]].astype(str).agg("|".join, axis=1).values
     rows, ri = np.unique(k, return_inverse=True)
     col = {n: i for i, n in enumerate(names)}
-    ci = df.o.astype(str).map(col).values
+    ci = df.o.astype(str).map(col)
+    known = ci.notna().values                       # a station outside W (e.g. opened later) keeps its score
+    ci = ci.fillna(-1).astype(int).values
     S = np.zeros((len(rows), len(names)))
-    S[ri, ci] = s
+    S[ri[known], ci[known]] = s[known]
     S2 = spatial_lag(S, W, rho)
-    return np.clip((df[base_col].values + 1) * np.exp(S2[ri, ci]) - 1, 0, None)
+    s2 = s.copy()
+    s2[known] = S2[ri[known], ci[known]]
+    return np.clip((df[base_col].values + 1) * np.exp(s2) - 1, 0, None)

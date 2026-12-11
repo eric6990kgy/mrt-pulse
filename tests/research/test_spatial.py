@@ -62,3 +62,13 @@ def test_prediction_update_never_reads_actuals():
     out = spatial.update_predictions(df, "p", "base", W, names, rho=0.5)
     # A drops (score < 0); its neighbours have score 0, so A itself is unchanged, B (near) drops more than C
     assert len(out) == 3 and np.isclose(out[0], 50) and out[1] < 100 and 0 < abs(out[2] - 100) < abs(out[1] - 100)
+
+
+def test_station_missing_from_the_weight_matrix_keeps_its_prediction():
+    import pandas as pd
+    names = ["A", "B"]
+    W = spatial.weights(np.array([[0, 1], [1, 0]], float), lam=1.0, max_d=3)
+    df = pd.DataFrame({"date": pd.Timestamp("2026-09-01"), "hour": 8, "o": ["A", "B", "NEW"],
+                       "p": [50.0, 100.0, 70.0], "base": [100.0, 100.0, 100.0]})
+    out = spatial.update_predictions(df, "p", "base", W, names, rho=0.5)
+    assert np.isclose(out[2], 70.0) and out[1] < 100

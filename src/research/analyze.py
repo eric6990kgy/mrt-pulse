@@ -166,8 +166,8 @@ def spatial_select(dev, names, grid):
 
 def main(tag="base", folds=("F0", "F1", "F2", "F3", "MAIN")):
     preds = load_preds(tag, folds)
-    first = next(iter(preds.values()))
-    ratio = first.groupby("o", observed=True).st_weekend_ratio.first()
+    allrows = pd.concat([df[["o", "st_weekend_ratio"]].assign(o=df.o.astype(str)) for df in preds.values()])
+    ratio = allrows.groupby("o").st_weekend_ratio.first()          # union of stations over all folds
     stypes = station_types(ratio)
     names = sorted(map(str, ratio.index))
     preds = {f: label(df.assign(o=df.o.astype(str)), stypes) for f, df in preds.items()}
