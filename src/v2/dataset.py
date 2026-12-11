@@ -368,10 +368,16 @@ def build(ev_rule="rare", out_name="model_table.pkl", with_2023=True, wx_proxy=F
         cl = pd.read_csv(cf).set_index("o").cluster.astype(str)
         g["st_cluster"] = g.o.map(cl).fillna("new")
 
+    # memory (2023 + 2024-26 = 3.5M rows on a 8 GB machine): store floats as float32 BEFORE the weather merge.
+    # The table was always saved as float32 (loop at the end); n stays float64 so y = log1p(n) is unchanged.
+    for c in g.select_dtypes("float64").columns.drop("n", errors="ignore"):
+        g[c] = g[c].astype("float32")
     zones = station_zones(stations)
     g["zone"] = g.o.map(zones)
     w = load_weather(wx_proxy)
     if w is not None:
+        for c in w.select_dtypes("float64").columns:
+            w[c] = w[c].astype("float32")
         g = g.merge(w, on=["zone", "date", "hour"], how="left")
         if has_cal:   # EDA v2: warning days without a day-off dip only when strong gusts are forecast
             warn = ((g.sea_warning == 1) | (g.land_warning == 1)) & (g.typhoon_off == 0)

@@ -8,7 +8,8 @@ M2-M4 come from the typhoon module fitted on typhoons before the fold's cut only
 
 Usage (repo root): python src/research/run_walkforward.py --table model_table_allwx.pkl --tag base \
                        --folds F0,F1,F2,F3,MAIN --models m0,m1,m2,m3,m4
-Folds whose prediction file already exists are skipped (resume after a crash); --force reruns them.
+A fold is skipped only when its predictions and metrics exist with the same models and table (resume after a
+crash); --force reruns it. Tables without 2023 are refused (station profile features would leak).
 """
 import argparse
 import json
@@ -32,6 +33,18 @@ import typhoon_v2 as tv  # noqa: E402
 KEEP = ["o", "hour", "date", "n", "dow", "holiday_type", "is_makeup_workday", "typhoon_off", "typhoon_p1",
         "typhoon_p2", "nye", "st_weekend_ratio", "fc_precip_day", "base_adj", "med4"]
 LEARNED = ("m2", "m3", "m4")
+
+
+def should_skip(res, fold, config, pred_exists):
+    """resume only when the fold's predictions AND metrics exist and were made with the same config"""
+    return bool(pred_exists) and res.get(fold, {}).get("config") == config
+
+
+def check_table(g):
+    """station profile features (st_*) come from 2023 only when 2023 is in the table; without it they are
+    computed up to 2025-12 and folds F0-F3 would see the future"""
+    if g.date.min() > pd.Timestamp("2023-01-31"):
+        raise ValueError("table has no 2023 data: station profiles would leak into F0-F3 (rebuild with 2023)")
 
 
 def typhoon_rows(g):
@@ -96,6 +109,7 @@ def main():
     tt.XGB_ROUNDS = 1500
     mods = a.models.split(",")
     g, feats = load(("base", "cal", "wxlite", "event"), table=ROOT / "data" / "processed" / a.table)
+    check_table(g)
     has_hist = g.med4.notna() | g.mean4.notna()
     t_all = typhoon_rows(g)
     print(f"table {a.table}: {g.date.min().date()}..{g.date.max().date()}, {len(feats)} features", flush=True)
@@ -103,13 +117,15 @@ def main():
     res = json.loads(mpath.read_text(encoding="utf-8")) if mpath.exists() else {}
     for f in a.folds.split(","):
         ppath = OUT / f"pred_{a.tag}_{f}.pkl"
-        if ppath.exists() and not a.force:
-            print(f"== {f}: {ppath.name} exists, skipped", flush=True)
+        config = {"models": mods, "table": a.table}
+        if not a.force and should_skip(res, f, config, ppath.exists()):
+            print(f"== {f}: done with the same config, skipped", flush=True)
             continue
         out, info, timing = run_fold(g, feats, f, mods, has_hist, t_all)
         out.to_pickle(ppath)
         cols = [c for c in mods + ["m4_raw"] if c in out]
-        res[f] = {"metrics": evaluate(out, cols), "typhoon": info, "seconds": timing, "features": feats}
+        res[f] = {"metrics": evaluate(out, cols), "typhoon": info, "seconds": timing, "features": feats,
+                  "config": config}
         mpath.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         print("  " + "  ".join(f"{c} {res[f]['metrics'][c]['station_hour_wape']}" for c in cols), flush=True)
 

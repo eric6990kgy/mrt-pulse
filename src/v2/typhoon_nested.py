@@ -5,6 +5,9 @@ choice and the score use the same typhoons. Here:
   outer loop: hold out one typhoon as the exam
   inner loop: leave-one-typhoon-out over the remaining typhoons only, pick the spec with the lowest error
   report    : only the outer error of the chosen spec (refit on all remaining typhoons), per typhoon.
+Leave-one-typhoon-out treats typhoons as exchangeable events, so a 2024 typhoon can be predicted from 2026 ones.
+That is intended here (it measures the spec SELECTION). The strictly time-ordered version used inside the
+walk-forward folds is src/research/typhoon_fold.py (only typhoon rows before each fold's cut).
 """
 import pandas as pd
 

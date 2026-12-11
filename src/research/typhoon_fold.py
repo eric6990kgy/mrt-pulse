@@ -19,11 +19,20 @@ def _pooled(x):
 
 
 def fold_typhoon_predict(t, cut, test_names, specs=None, min_for_selection=MIN_FOR_SELECTION):
-    """t: station-hour typhoon rows (with base) of all typhoons; returns (predictions for test_names, info)"""
+    """t: station-hour typhoon rows (with base) of all typhoons; returns (predictions for the test typhoons'
+    rows AFTER the cut, info). Training uses rows dated on or before the cut only (row level, so a typhoon
+    spanning the cut contributes only its earlier days). With no past typhoon, returns no rows."""
     specs = specs or tv.SPECS
-    first = t.groupby("typhoon_name").date.min().sort_values()
-    train = [n for n, d in first.items() if d <= pd.Timestamp(cut)]
-    predict = make_predict(t, specs)
+    cut = pd.Timestamp(cut)
+    t = t.assign(typhoon_name=t.typhoon_name.astype(str))     # categorical names would list unseen typhoons
+    past = t[t.date <= cut]
+    future = t[(t.date > cut) & t.typhoon_name.isin(test_names)].copy()
+    future["typhoon_name"] = future.typhoon_name.astype(str) + "@test"      # never mixed with past rows
+    first = past.groupby("typhoon_name").date.min().sort_values()
+    train = list(first.index)
+    if not train or future.empty:
+        return future.iloc[:0].assign(p=[]), {"train": train, "chosen": None, "inner_scores": {}}
+    predict = make_predict(pd.concat([past, future]), specs)
     inner = {}
     if len(train) >= min_for_selection:
         for k in specs:
@@ -31,5 +40,6 @@ def fold_typhoon_predict(t, cut, test_names, specs=None, min_for_selection=MIN_F
         chosen = min(inner, key=inner.get)
     else:
         chosen = DEFAULT
-    x = pd.concat([predict(chosen, train, nm) for nm in test_names])
+    x = pd.concat([predict(chosen, train, nm) for nm in sorted(future.typhoon_name.unique())])
+    x["typhoon_name"] = x.typhoon_name.str.removesuffix("@test")
     return x, {"train": train, "chosen": chosen, "inner_scores": inner}
