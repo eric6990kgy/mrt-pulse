@@ -597,7 +597,7 @@ footer{color:var(--muted);font-size:.86rem;border-top:1px solid var(--hair);padd
   const dayLabel = (d) => {
     const x = days[dayIx[d]], dt = new Date(d + "T00:00:00");
     const lab = x && x.type !== "normal" ? `　${x.label || TYPE_ZH[x.type]}` : "";
-    return `${dt.getMonth() + 1}/${dt.getDate()}（${x ? x.dow : ""}）${lab}`;
+    return `${dt.getMonth() + 1}/${dt.getDate()}（${x ? x.dow : "日一二三四五六"[dt.getDay()]}）${lab}`;
   };
 
   const flowChart = new Chart($("flowChart"), { type: "bar", data: { labels: HLAB, datasets: [] },
