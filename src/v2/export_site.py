@@ -1,5 +1,5 @@
 """Export the data behind the website (site/data/*.json) from the final walk-forward run.
-Predictions: results/v2/wf_{TAG}_MAIN.pkl, TAG default "final" (train 2023-2025 -> predict 2026-01..10,
+Predictions: results/v2/wf_{TAG}_MAIN.pkl, TAG default "team" (train 2023-2025 -> predict 2026-01..10,
 frozen XGBoost + typhoon module). Usage: python src/v2/export_site.py [tag]"""
 from pathlib import Path
 import json
@@ -16,7 +16,7 @@ dump = lambda name, obj: (OUT / name).write_text(json.dumps(obj, ensure_ascii=Fa
                                                  encoding="utf-8")
 
 import sys
-TAG = sys.argv[1] if len(sys.argv) > 1 else "final"     # final = fixed + typhoon module (typhoon_v2.py --apply)
+TAG = sys.argv[1] if len(sys.argv) > 1 else "team"      # team = final with teammate typhoon_final on typhoon days (apply_team_typhoon.py)
 if not (RES / f"wf_{TAG}_MAIN.pkl").exists():
     TAG = "allwx"
 print("using walk-forward tag", TAG)

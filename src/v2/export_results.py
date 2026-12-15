@@ -1,4 +1,4 @@
-﻿"""Package the v2 model results into deliverables/model_results_v2/ (tables, predictions, charts, docs)."""
+"""Package the v2 model results into deliverables/model_results_v2/ (tables, predictions, charts, docs)."""
 from pathlib import Path
 import json
 import shutil
@@ -69,7 +69,7 @@ pd.DataFrame(lo["by_typhoon"]).T.assign(**{}).rename(columns={"tree": "樹模型
                                                                "blend": "兩者平均"}) \
     .to_csv(DST / "tables" / "3_颱風留一驗證.csv", encoding="utf-8-sig")
 # importance of the FINAL model (walk-forward MAIN fit: train 2023-2025, all review fixes, tag "fixed")
-imp = pd.read_csv(RES / "wf_final_importance.csv", index_col=0).iloc[:, 0].sort_values(ascending=False).rename("gain")
+imp = pd.read_csv(RES / "wf_team_importance.csv", index_col=0).iloc[:, 0].sort_values(ascending=False).rename("gain")
 (imp / imp.sum() * 100).round(2).rename("重要度%").to_csv(DST / "tables" / "4_最終模型特徵重要度.csv",
                                                          encoding="utf-8-sig", index_label="特徵")
 
@@ -133,7 +133,7 @@ ax.barh(top.index, top.values, color="#0B6BBF"); ax.set_xlabel("重要度（gain
 ax.set_title("最終模型前 15 個重要特徵"); f.tight_layout(); f.savefig(DST / "figures" / "4_特徵重要度.png", dpi=140)
 
 # 5b. walk-forward evaluation (frozen config, train 2023+ with 2023 weather filled by observations)
-wf = rd("walkforward_final.json")    # final run with all review fixes + typhoon module
+wf = rd("walkforward_team.json")    # final run: all review fixes + teammate typhoon_final module
 lab = {"F1": "2024下半年", "F2": "2025上半年", "F3": "2025下半年", "MAIN": "2026全年(1-10月)",
        "2026H1": "2026上半年", "2026H2": "2026/7-10月"}
 rows = []
@@ -149,7 +149,7 @@ for k in ["F1", "F2", "F3", "MAIN", "2026H1", "2026H2"]:
                  **{f"{zh}天數": m["days_by_type"].get(en) for en, zh in [("holiday", "假日"), ("typhoon_off", "颱風停班")]}})
 pd.DataFrame(rows).to_csv(DST / "tables" / "6_時間序列交叉驗證與2026全年.csv", index=False, encoding="utf-8-sig")
 
-main = pd.read_pickle(RES / "wf_final_MAIN.pkl")
+main = pd.read_pickle(RES / "wf_team_MAIN.pkl")
 main["o"] = main.o.astype(str)
 main[["date", "hour", "o", "n", "model", "baseline"]].rename(columns={
     "date": "日期", "hour": "小時", "o": "車站", "n": "實際進站", "model": "預測_最終模型", "baseline": "預測_基準"}) \

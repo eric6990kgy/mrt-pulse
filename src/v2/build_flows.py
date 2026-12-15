@@ -116,6 +116,8 @@ for ym in sys.argv[1:]:
     unknown = (set(od.o) | set(od.d)) - set(six)
     if unknown:
         print("  unknown stations dropped:", unknown)
+    # network entries per hour (all trips, incl. same-station), used by the site when days.json lacks the day
+    ent = od[od.hour.isin(HOURS)].groupby(["date", "hour"]).n.sum()
     od = od[od.o.isin(six) & od.d.isin(six) & (od.o != od.d) & od.hour.isin(HOURS) & (od.n > 0)]
     od["pair"] = od.o.map(six) * S + od.d.map(six)
     out = {"days": {}}
@@ -128,7 +130,8 @@ for ym in sys.argv[1:]:
         for k in range(len(HOURS)):
             idx = np.argsort(V[k])[::-1][:5]
             top.append([[int(p // S), int(p % S), int(V[k, p])] for p in idx if V[k, p] > 0])
-        out["days"][pd.Timestamp(date).strftime("%Y-%m-%d")] = {"load": load.tolist(), "top": top}
+        e = ent.loc[date].reindex(HOURS).fillna(0).astype(int).tolist()
+        out["days"][pd.Timestamp(date).strftime("%Y-%m-%d")] = {"load": load.tolist(), "top": top, "ent": e}
     f = OUT / f"flow_{ym[:4]}-{ym[4:]}.json"
     f.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
     print(f"  {ym}: {len(out['days'])} days -> {f.name} {f.stat().st_size // 1024} KB")
